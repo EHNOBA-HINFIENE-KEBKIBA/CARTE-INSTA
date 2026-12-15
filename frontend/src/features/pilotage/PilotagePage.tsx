@@ -427,15 +427,24 @@ function NotificationsPanel() {
   )
 }
 
-function UserModal({ onHide, onSaved }: { onHide: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState({
-    email: '',
+function UserModal({
+  item,
+  onHide,
+  onSaved,
+}: {
+  item: AuthUser | null
+  onHide: () => void
+  onSaved: () => void
+}) {
+  const [form, setForm] = useState(() => ({
+    email: item?.email ?? '',
     password: '',
-    first_name: '',
-    last_name: '',
-    telephone: '',
-    role: 'AGENT' as UserRole,
-  })
+    first_name: item?.first_name ?? '',
+    last_name: item?.last_name ?? '',
+    telephone: item?.telephone ?? '',
+    role: item?.role ?? ('AGENT' as UserRole),
+    account_status: item?.account_status ?? ('ACTIVE' as AuthUser['account_status']),
+  }))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -443,7 +452,14 @@ function UserModal({ onHide, onSaved }: { onHide: () => void; onSaved: () => voi
     setSaving(true)
     setError(null)
     try {
-      requireData(await apiRequest('/users/', { method: 'POST', body: JSON.stringify(form) }))
+      const { password, account_status, ...profile } = form
+      requireData(await apiRequest(
+        item ? `/users/${item.id}/` : '/users/',
+        {
+          method: item ? 'PATCH' : 'POST',
+          body: JSON.stringify(item ? { ...profile, account_status } : { ...profile, password }),
+        },
+      ))
       onSaved()
     } catch (saveError) {
       setError(apiErrorMessage(saveError))
@@ -454,16 +470,17 @@ function UserModal({ onHide, onSaved }: { onHide: () => void; onSaved: () => voi
   return (
     <Modal onHide={onHide} show>
       <Form onSubmit={submit}>
-        <Modal.Header closeButton><Modal.Title>Nouveau compte</Modal.Title></Modal.Header>
+        <Modal.Header closeButton><Modal.Title>{item ? 'Modifier le compte' : 'Nouveau compte'}</Modal.Title></Modal.Header>
         <Modal.Body>
           {error && <Alert variant="danger">{error}</Alert>}
           <div className="row g-3">
             <div className="col-12"><Form.Group controlId="user-email"><Form.Label>E-mail *</Form.Label><Form.Control autoComplete="email" onChange={(event) => setForm({ ...form, email: event.target.value })} required type="email" value={form.email} /></Form.Group></div>
-            <div className="col-12"><Form.Group controlId="user-password"><Form.Label>Mot de passe temporaire *</Form.Label><Form.Control autoComplete="new-password" onChange={(event) => setForm({ ...form, password: event.target.value })} required type="password" value={form.password} /></Form.Group></div>
+            {!item && <div className="col-12"><Form.Group controlId="user-password"><Form.Label>Mot de passe temporaire *</Form.Label><Form.Control autoComplete="new-password" onChange={(event) => setForm({ ...form, password: event.target.value })} required type="password" value={form.password} /></Form.Group></div>}
             <div className="col-md-6"><Form.Group controlId="user-first-name"><Form.Label>Prénom</Form.Label><Form.Control onChange={(event) => setForm({ ...form, first_name: event.target.value })} value={form.first_name} /></Form.Group></div>
             <div className="col-md-6"><Form.Group controlId="user-last-name"><Form.Label>Nom</Form.Label><Form.Control onChange={(event) => setForm({ ...form, last_name: event.target.value })} value={form.last_name} /></Form.Group></div>
             <div className="col-md-6"><Form.Group controlId="user-phone"><Form.Label>Téléphone</Form.Label><Form.Control onChange={(event) => setForm({ ...form, telephone: event.target.value })} value={form.telephone} /></Form.Group></div>
             <div className="col-md-6"><Form.Group controlId="user-role"><Form.Label>Rôle *</Form.Label><Form.Select onChange={(event) => setForm({ ...form, role: event.target.value as UserRole })} value={form.role}>{userRoles.map((role) => <option key={role} value={role}>{role}</option>)}</Form.Select></Form.Group></div>
+            {item && <div className="col-md-6"><Form.Group controlId="user-account-status"><Form.Label>Statut du compte *</Form.Label><Form.Select onChange={(event) => setForm({ ...form, account_status: event.target.value as AuthUser['account_status'] })} value={form.account_status}><option value="ACTIVE">Actif</option><option value="INACTIVE">Inactif</option><option value="SUSPENDED">Suspendu</option><option value="DISABLED">Désactivé</option></Form.Select></Form.Group></div>}
           </div>
         </Modal.Body>
         <Modal.Footer><Button onClick={onHide} variant="outline-secondary">Annuler</Button><Button disabled={saving} type="submit">{saving ? <Spinner animation="border" size="sm" /> : 'Créer le compte'}</Button></Modal.Footer>
@@ -519,6 +536,7 @@ function AdministrationPanel({ role }: { role: UserRole }) {
   const [success, setSuccess] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [userModal, setUserModal] = useState(false)
+  const [editingUser, setEditingUser] = useState<AuthUser | null>(null)
   const [parameterModal, setParameterModal] = useState(false)
   const [parameterToEdit, setParameterToEdit] = useState<SystemParameter | null>(null)
   const canManageUsers = role === 'SUPER_ADMIN'
@@ -547,6 +565,7 @@ function AdministrationPanel({ role }: { role: UserRole }) {
 
   function saved(message: string) {
     setUserModal(false)
+    setEditingUser(null)
     setParameterModal(false)
     setParameterToEdit(null)
     setSuccess(message)
@@ -580,7 +599,7 @@ function AdministrationPanel({ role }: { role: UserRole }) {
               <div className="reference-table-wrap">
                 <Table className="reference-table" hover responsive>
                   <thead><tr><th>Compte</th><th>Rôle</th><th>Statut</th><th /></tr></thead>
-                  <tbody>{users.map((user) => <tr key={user.id}><td><div className="table-primary-text">{[user.first_name, user.last_name].filter(Boolean).join(' ') || user.email}</div><div className="table-secondary-text">{user.email}</div></td><td>{user.role}</td><td>{user.account_status}</td><td className="text-end">{user.account_status !== 'DISABLED' && <Button onClick={() => void disableUser(user)} size="sm" variant="outline-danger">Désactiver</Button>}</td></tr>)}</tbody>
+                  <tbody>{users.map((user) => <tr key={user.id}><td><div className="table-primary-text">{[user.first_name, user.last_name].filter(Boolean).join(' ') || user.email}</div><div className="table-secondary-text">{user.email}</div></td><td>{user.role}</td><td>{user.account_status}</td><td className="text-end"><div className="d-flex justify-content-end gap-2"><Button aria-label={`Modifier le compte ${user.email}`} onClick={() => { setEditingUser(user); setUserModal(true) }} size="sm" variant="outline-secondary"><i aria-hidden="true" className="bi bi-pencil" /></Button>{user.account_status !== 'DISABLED' && <Button onClick={() => void disableUser(user)} size="sm" variant="outline-danger">Désactiver</Button>}</div></td></tr>)}</tbody>
                 </Table>
               </div>
             </div>
@@ -610,7 +629,7 @@ function AdministrationPanel({ role }: { role: UserRole }) {
           )}
         </>
       )}
-      {userModal && <UserModal onHide={() => setUserModal(false)} onSaved={() => saved('Compte créé.')} />}
+      {userModal && <UserModal item={editingUser} onHide={() => { setUserModal(false); setEditingUser(null) }} onSaved={() => saved(editingUser ? 'Compte mis à jour.' : 'Compte créé.')} />}
       {parameterModal && <ParameterModal item={parameterToEdit} onHide={() => setParameterModal(false)} onSaved={() => saved('Paramètre enregistré.')} />}
     </section>
   )

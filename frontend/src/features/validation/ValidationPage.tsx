@@ -10,6 +10,7 @@ import {
   Table,
 } from 'react-bootstrap'
 import { useSearchParams } from 'react-router-dom'
+import { useAuth } from '../auth/useAuth'
 import { apiRequest } from '../../shared/api/client'
 import { PageHeading } from '../../shared/components/PageHeading'
 import { apiErrorMessage, fetchAll, requireData } from '../cycle/api'
@@ -276,6 +277,10 @@ function CorrectionsModal({
 
 export function ValidationPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { user } = useAuth()
+  const canDecideFinally = ['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_VALIDATION'].includes(
+    user?.role ?? '',
+  )
   const [controls, setControls] = useState<ControlRecord[]>([])
   const [corrections, setCorrections] = useState<Correction[]>([])
   const [finalDecisions, setFinalDecisions] = useState<FinalDecision[]>([])
@@ -288,7 +293,10 @@ export function ValidationPage() {
   const [modal, setModal] = useState<'control' | 'final' | 'corrections' | null>(null)
   const [refresh, setRefresh] = useState(0)
 
-  const activeTab = searchParams.get('onglet') === 'finale' ? 'finale' : 'controle'
+  const activeTab =
+    searchParams.get('onglet') === 'finale' && canDecideFinally
+      ? 'finale'
+      : 'controle'
   useEffect(() => {
     let active = true
     Promise.all([
@@ -351,7 +359,7 @@ export function ValidationPage() {
         variant="tabs"
       >
         <Nav.Item><Nav.Link eventKey="controle">Contrôle interne</Nav.Link></Nav.Item>
-        <Nav.Item><Nav.Link eventKey="finale">Validation finale</Nav.Link></Nav.Item>
+        {canDecideFinally && <Nav.Item><Nav.Link eventKey="finale">Validation finale</Nav.Link></Nav.Item>}
       </Nav>
       <div className="reference-tab-content">
         <div className="reference-tab-heading">

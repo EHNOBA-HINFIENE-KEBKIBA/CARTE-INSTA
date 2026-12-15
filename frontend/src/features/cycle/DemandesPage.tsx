@@ -97,6 +97,9 @@ function RequestModal({
     if (type === 'NOMBRE' && value !== '') {
       return Number(value)
     }
+    if (type === 'STRUCTURE' && value !== '') {
+      return Number(value)
+    }
     if (type === 'BOOLEEN') {
       return value === 'true'
     }
