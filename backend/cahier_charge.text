@@ -1,0 +1,1798 @@
+# CAHIER DES CHARGES FONCTIONNEL ET SPÉCIFICATIONS DE RÉFÉRENCE
+# APP DE CARTE INSTA
+
+**Version :** 2.0 — Version de référence pour le développement  
+**Date :** Décembre 2026  
+**Établissement :** INSTA  
+**Type de projet :** Application Web d'administration et application mobile Android de collecte  
+**Architecture :** Client-serveur avec API centralisée  
+**Périmètre :** Un seul établissement  
+**Statut du document :** Spécifications fonctionnelles de référence pour la V1
+
+---
+
+# 1. PRÉSENTATION DU PROJET
+
+## 1.1. Contexte
+
+La délivrance des cartes d'identification au sein de l'INSTA nécessite la collecte, l'organisation, la vérification et la conservation des informations concernant différentes catégories de personnes.
+
+Ces cartes peuvent concerner les étudiants, les membres de la chambre des délégués, les responsables des organisations étudiantes, les membres des clubs et associations, le personnel administratif et enseignant, ainsi que d'autres catégories autorisées par l'établissement.
+
+La gestion manuelle de ces opérations peut entraîner des doublons, des erreurs d'informations, des pertes de photographies, des difficultés de renouvellement et une mauvaise conservation de l'historique.
+
+APP DE CARTE INSTA vise à centraliser ces opérations dans une seule plateforme.
+
+## 1.2. Objectif général
+
+Développer une application permettant de gérer le cycle complet des cartes d'identification de l'INSTA, depuis la création ou la recherche d'une personne jusqu'à la préparation, la production, la délivrance et le renouvellement de ses cartes.
+
+## 1.3. Objectifs spécifiques
+
+- Centraliser les informations des personnes.
+- Gérer plusieurs catégories de cartes.
+- Éviter la duplication des fiches personnelles.
+- Faciliter la collecte des données avec une application mobile.
+- Permettre le fonctionnement hors connexion des agents.
+- Gérer les campagnes de collecte.
+- Gérer les demandes de cartes.
+- Gérer les organisations, fonctions et mandats.
+- Contrôler et valider les informations.
+- Produire des listes et des documents PDF.
+- Exporter les données vers Excel, CSV et ZIP.
+- Suivre la production et la délivrance des cartes.
+- Gérer les pertes, vols, détériorations et remplacements.
+- Conserver l'historique des personnes et des cartes.
+- Fournir des statistiques et des rapports.
+- Sécuriser les données personnelles et les photographies.
+
+## 1.4. Principe fondamental
+
+La plateforme repose sur cinq éléments distincts :
+
+1. **Personne :** identité générale de l'individu.
+2. **Appartenance :** situation de cette personne au sein de l'INSTA ou d'une organisation.
+3. **Type de carte :** catégorie de carte pouvant être délivrée.
+4. **Demande ou campagne :** opération au cours de laquelle une carte est demandée ou préparée.
+5. **Attribution :** carte effectivement attribuée à une personne, avec son propre cycle de vie.
+
+Une personne peut posséder plusieurs cartes sans que ses informations personnelles soient dupliquées.
+
+---
+
+# 2. PÉRIMÈTRE FONCTIONNEL
+
+## 2.1. Types de cartes pris en charge
+
+La plateforme devra permettre de gérer les catégories suivantes :
+
+| Type de carte | Population concernée |
+|---|---|
+| Carte étudiante | Étudiants de l'INSTA |
+| Carte chambre des délégués | Membres élus ou désignés |
+| Carte de responsable étudiant | Responsables et représentants |
+| Carte de club | Membres des clubs |
+| Carte d'association | Membres des associations reconnues |
+| Carte de commission | Membres des commissions |
+| Carte du personnel | Enseignants et personnel administratif |
+| Carte temporaire | Personnes autorisées pour une période limitée |
+| Autres cartes | Catégories créées par l'administration |
+
+Ces catégories constituent des exemples initiaux. L'administration pourra créer, modifier, désactiver et archiver des types de cartes sans modifier le code de l'application.
+
+## 2.2. Applications à développer
+
+Le système comprend deux applications.
+
+**Application Web :**
+- Administration.
+- Gestion des personnes.
+- Gestion des cartes.
+- Gestion des campagnes et demandes.
+- Gestion des utilisateurs.
+- Contrôle et validation.
+- Production et délivrance.
+- Statistiques et exports.
+
+**Application mobile Android :**
+- Collecte des informations.
+- Recherche de personnes.
+- Prise de photographies.
+- Enregistrement hors connexion.
+- Synchronisation.
+- Consultation des retours de correction.
+
+## 2.3. Fonctionnalités exclues de la V1
+
+- Gestion complète de la scolarité.
+- Gestion des notes et résultats.
+- Gestion des inscriptions et paiements.
+- Gestion financière de l'établissement.
+- Portail personnel obligatoire pour les étudiants.
+- Validation individuelle en ligne par chaque étudiant.
+- Conception graphique avancée des cartes.
+- Impression physique automatisée.
+- Gestion de plusieurs établissements indépendants.
+- Application iOS.
+- Reconnaissance faciale et biométrie.
+- Paiement en ligne.
+- Intelligence artificielle pour décider automatiquement de l'identité d'une personne.
+
+---
+
+# 3. UTILISATEURS, RÔLES ET PERMISSIONS
+
+Le système devra disposer d'une gestion centralisée des comptes et des permissions.
+
+## 3.1. Super administrateur
+
+Il dispose des droits les plus élevés.
+
+Permissions :
+- Créer et désactiver les administrateurs.
+- Gérer les rôles et permissions.
+- Configurer les paramètres généraux.
+- Consulter les journaux d'activité.
+- Gérer les paramètres de sécurité.
+- Gérer les sauvegardes et les opérations sensibles.
+- Effectuer les opérations exceptionnelles autorisées.
+
+Le super administrateur ne devra pas nécessairement intervenir dans toutes les opérations quotidiennes.
+
+## 3.2. Administrateur
+
+Permissions :
+- Gérer les personnes.
+- Gérer les structures.
+- Gérer les types de cartes.
+- Créer les campagnes.
+- Gérer les demandes.
+- Affecter les agents.
+- Consulter les dossiers.
+- Gérer les photographies et documents.
+- Gérer les exports.
+- Suivre la production.
+- Consulter les statistiques.
+- Gérer les paramètres fonctionnels autorisés.
+
+## 3.3. Agent de collecte
+
+Permissions :
+- Se connecter à l'application mobile.
+- Consulter les campagnes affectées.
+- Rechercher une personne.
+- Créer une fiche si nécessaire.
+- Compléter les informations.
+- Prendre une photographie.
+- Joindre des documents autorisés.
+- Enregistrer les données hors connexion.
+- Synchroniser les données.
+- Consulter les retours de correction.
+
+Restrictions :
+- Ne peut pas effectuer la validation finale.
+- Ne peut pas modifier les paramètres généraux.
+- Ne peut pas supprimer définitivement une personne.
+- Ne peut pas consulter les campagnes non autorisées.
+
+## 3.4. Contrôleur
+
+Permissions :
+- Consulter les dossiers collectés.
+- Vérifier les informations.
+- Vérifier les photographies.
+- Vérifier les documents.
+- Signaler les erreurs.
+- Demander des corrections.
+- Valider le contrôle interne.
+
+## 3.5. Responsable de validation
+
+Permissions :
+- Consulter les dossiers contrôlés.
+- Vérifier les corrections.
+- Gérer les étapes de confirmation collective.
+- Valider les dossiers.
+- Autoriser le passage à la production selon les permissions attribuées.
+
+## 3.6. Responsable de production
+
+Permissions :
+- Consulter les dossiers prêts pour production.
+- Générer les lots de production.
+- Enregistrer les cartes produites.
+- Signaler les cartes défectueuses.
+- Enregistrer les numéros de cartes.
+- Suivre la remise des cartes.
+
+## 3.7. Agent de délivrance
+
+Permissions :
+- Consulter les cartes prêtes à être remises.
+- Enregistrer une délivrance.
+- Identifier le bénéficiaire.
+- Enregistrer la date de remise.
+- Enregistrer une observation ou un refus de réception.
+- Consulter l'historique des remises autorisées.
+
+## 3.8. Gestion des permissions
+
+Les rôles devront être configurables par l'administration.
+
+Les permissions seront vérifiées côté serveur et non uniquement dans l'interface.
+
+Un utilisateur pourra posséder plusieurs rôles si nécessaire.
+
+Les opérations sensibles devront être historisées.
+
+Règle par défaut : un agent ne peut pas valider définitivement un dossier qu'il a lui-même collecté. Une exception pourra être accordée par un super administrateur, avec justification et journalisation.
+
+---
+
+# 4. AUTHENTIFICATION ET GESTION DES COMPTES
+
+## 4.1. Connexion
+
+Chaque utilisateur interne devra disposer :
+- D'un identifiant de connexion.
+- D'un mot de passe.
+- D'un nom et prénom.
+- D'un rôle.
+- D'un statut de compte.
+
+L'adresse électronique pourra être facultative pour les utilisateurs ne disposant pas d'une adresse professionnelle.
+
+## 4.2. Règles par défaut
+
+- Identifiant unique.
+- Mot de passe d'au moins 12 caractères recommandé.
+- Hachage sécurisé des mots de passe.
+- Limitation des tentatives de connexion.
+- Expiration des sessions.
+- Déconnexion manuelle.
+- Désactivation immédiate d'un compte compromis ou inutilisé.
+- Réinitialisation contrôlée du mot de passe.
+- Journalisation des connexions importantes.
+
+## 4.3. Statuts des comptes
+
+- Actif.
+- Inactif.
+- Suspendu.
+- Désactivé.
+
+La désactivation d'un utilisateur ne devra jamais supprimer les opérations qu'il a réalisées.
+
+---
+
+# 5. GESTION DES PERSONNES
+
+## 5.1. Fiche personnelle unique
+
+Chaque individu enregistré disposera d'une fiche personnelle unique.
+
+La fiche comportera les informations générales suivantes :
+
+| Champ | Règle par défaut |
+|---|---|
+| Identifiant interne | Obligatoire, généré automatiquement |
+| Nom | Obligatoire |
+| Prénom(s) | Obligatoire |
+| Sexe | Facultatif, selon le besoin |
+| Date de naissance | Facultative |
+| Lieu de naissance | Facultatif |
+| Nationalité | Facultative |
+| Téléphone | Facultatif |
+| E-mail | Facultatif |
+| Photographie | Obligatoire pour les types de cartes qui l'exigent |
+| Date de création | Automatique |
+| Dernière modification | Automatique |
+| Statut | Obligatoire |
+
+Les champs non nécessaires à l'identification ou à la production ne devront pas être collectés.
+
+## 5.2. Identifiant interne
+
+Chaque personne recevra un identifiant interne unique, généré par le système.
+
+Cet identifiant ne devra pas être modifiable par un utilisateur ordinaire.
+
+Il servira de référence permanente dans les relations entre les personnes, les appartenances, les demandes et les cartes.
+
+Le matricule étudiant ou professionnel restera un identifiant métier distinct.
+
+## 5.3. Statuts des personnes
+
+- Actif.
+- Inactif.
+- Suspendu.
+- À vérifier.
+- Archivé.
+
+Le statut de la personne ne doit pas être confondu avec celui de ses cartes.
+
+Une personne inactive peut conserver des cartes historiques, mais ne pourra pas recevoir une nouvelle attribution sans autorisation appropriée.
+
+## 5.4. Recherche
+
+La recherche devra accepter :
+- Nom.
+- Prénom.
+- Matricule.
+- Identifiant interne.
+- Téléphone.
+- Organisation.
+- Fonction.
+- Type de carte.
+- Numéro de carte.
+
+La recherche devra être insensible aux différences de majuscules et aux espaces superflus.
+
+## 5.5. Détection des doublons
+
+Avant la création d'une personne, le système devra rechercher les correspondances potentielles.
+
+Critères :
+- Matricule.
+- Nom et prénom.
+- Date de naissance.
+- Téléphone.
+- Autres identifiants disponibles.
+
+Règles :
+- Un matricule déclaré unique ne pourra pas être attribué à deux personnes actives dans le même contexte.
+- Une correspondance sur le nom seul ne devra pas bloquer automatiquement la création.
+- Une alerte sera affichée lorsqu'un doublon potentiel est détecté.
+- La fusion sera réservée à un administrateur autorisé.
+- Toute fusion sera historisée.
+
+## 5.6. Historique
+
+L'historique devra conserver :
+- Les changements d'informations.
+- Les anciennes photographies selon la politique de conservation.
+- Les anciennes appartenances.
+- Les demandes.
+- Les attributions de cartes.
+- Les remplacements.
+- Les validations.
+- Les opérations administratives importantes.
+
+---
+
+# 6. GESTION DES STRUCTURES DE L'INSTA
+
+## 6.1. Structures académiques
+
+La plateforme devra permettre de gérer :
+- Facultés ou écoles.
+- Départements.
+- Filières.
+- Niveaux.
+- Promotions.
+- Années académiques.
+
+Ces éléments devront être configurables par l'administration.
+
+## 6.2. Structures administratives
+
+- Directions.
+- Services.
+- Départements administratifs.
+- Fonctions du personnel.
+
+## 6.3. Organisations internes
+
+- Chambre des délégués.
+- Clubs.
+- Associations.
+- Commissions.
+- Bureaux.
+- Autres organisations reconnues.
+
+## 6.4. Règles de gestion
+
+Une structure pourra posséder des membres.
+
+Une personne pourra appartenir à plusieurs structures.
+
+Une appartenance devra comporter :
+- Personne.
+- Structure.
+- Fonction éventuelle.
+- Date de début.
+- Date de fin.
+- Statut.
+- Justificatif éventuel.
+
+Les structures archivées ne devront pas supprimer les anciennes appartenances.
+
+---
+
+# 7. GESTION DES TYPES DE CARTES
+
+## 7.1. Configuration générale
+
+L'administrateur pourra créer un type de carte avec :
+
+- Nom.
+- Code unique.
+- Description.
+- Catégorie de bénéficiaires.
+- Photographie obligatoire ou facultative.
+- Liste des champs obligatoires.
+- Liste des champs facultatifs.
+- Documents justificatifs requis.
+- Durée de validité.
+- Règles d'attribution.
+- Conditions d'éligibilité.
+- Règles de renouvellement.
+- Règles de remplacement.
+- Format de numérotation.
+- Champs à exporter.
+- Statut actif ou inactif.
+
+## 7.2. Gestion des champs dynamiques
+
+Les champs spécifiques devront pouvoir être configurés.
+
+Exemples :
+
+**Carte étudiante :**
+- Matricule.
+- Filière.
+- Département.
+- Niveau.
+- Promotion.
+- Année académique.
+
+**Carte de membre de la chambre des délégués :**
+- Matricule étudiant.
+- Organisation.
+- Fonction.
+- Promotion.
+- Mandat.
+- Date de début.
+- Date de fin.
+
+**Carte du personnel :**
+- Matricule professionnel.
+- Fonction.
+- Service.
+- Direction.
+
+Les champs devront disposer d'un type :
+- Texte.
+- Nombre.
+- Date.
+- Liste de choix.
+- Oui/Non.
+- Référence à une structure.
+
+Pour chaque champ, l'administrateur pourra définir :
+- Libellé.
+- Code technique.
+- Type.
+- Obligatoire ou facultatif.
+- Valeur par défaut.
+- Longueur maximale.
+- Ordre d'affichage.
+- Règles de validation.
+- Présence ou absence dans les exports.
+
+Les champs techniques ne devront pas permettre de contourner les contrôles métier du backend.
+
+## 7.3. Désactivation d'un type de carte
+
+Un type de carte désactivé ne pourra plus être utilisé pour de nouvelles demandes ordinaires.
+
+Les anciennes cartes et leurs historiques resteront accessibles.
+
+---
+
+# 8. GESTION DES MANDATS ET DES FONCTIONS
+
+Ce module est particulièrement important pour les cartes de la chambre des délégués et des autres organisations.
+
+## 8.1. Informations d'un mandat
+
+- Personne titulaire.
+- Organisation.
+- Fonction.
+- Promotion ou groupe concerné.
+- Date de début.
+- Date de fin prévue.
+- Date de fin effective.
+- Référence de nomination ou d'élection.
+- Document justificatif facultatif.
+- Statut.
+
+## 8.2. Statuts
+
+- Prévu.
+- Actif.
+- Terminé.
+- Interrompu.
+- Annulé.
+
+## 8.3. Règles
+
+- Un mandat doit être rattaché à une personne et à une organisation.
+- Un mandat doit avoir une date de début.
+- La date de fin ne peut pas être antérieure à la date de début.
+- Les chevauchements de mandats sur une même fonction devront être signalés.
+- Une personne pourra occuper plusieurs fonctions si cela est autorisé.
+- La fin d'un mandat devra être historisée.
+- Une carte liée à un mandat ne pourra pas avoir une validité supérieure à celle du mandat, sauf dérogation explicite.
+
+---
+
+# 9. GESTION DES CAMPAGNES
+
+## 9.1. Définition
+
+Une campagne représente une opération organisée de collecte, de vérification ou de renouvellement.
+
+Exemples :
+- Cartes étudiantes 2026-2027.
+- Cartes de la chambre des délégués 2026-2027.
+- Cartes du personnel 2026.
+- Remplacement des cartes perdues.
+
+## 9.2. Informations
+
+- Nom.
+- Code.
+- Type de carte.
+- Description.
+- Date de début.
+- Date de fin.
+- Population concernée.
+- Responsable.
+- Agents affectés.
+- Consignes.
+- Statut.
+
+## 9.3. Statuts
+
+- Brouillon.
+- Planifiée.
+- Ouverte.
+- Suspendue.
+- Clôturée.
+- Archivée.
+
+## 9.4. Règles
+
+- Une campagne ouverte accepte les opérations autorisées.
+- Une campagne suspendue ne doit plus accepter de nouvelles collectes ordinaires.
+- Une campagne clôturée est verrouillée.
+- Une réouverture nécessite une permission spéciale et une justification.
+- Une campagne ne doit jamais supprimer les données des précédentes.
+- Les campagnes doivent pouvoir être filtrées par type de carte et période.
+
+---
+
+# 10. GESTION DES DEMANDES DE CARTES
+
+Ce module permet de suivre la demande avant de créer une attribution définitive.
+
+## 10.1. Origine d'une demande
+
+Une demande pourra être créée :
+- Depuis une campagne.
+- Par un agent de collecte.
+- Par un administrateur.
+- À partir d'une opération de renouvellement.
+- À partir d'une déclaration de perte ou détérioration.
+
+## 10.2. Informations d'une demande
+
+- Référence unique.
+- Personne concernée.
+- Type de carte.
+- Campagne éventuelle.
+- Motif.
+- Date de demande.
+- Agent responsable.
+- Informations spécifiques.
+- Documents justificatifs.
+- Statut.
+
+## 10.3. Motifs
+
+- Première délivrance.
+- Renouvellement.
+- Remplacement.
+- Perte.
+- Vol.
+- Détérioration.
+- Correction administrative.
+- Autre motif autorisé.
+
+## 10.4. Statuts
+
+- Brouillon.
+- Soumise.
+- En attente de contrôle.
+- À corriger.
+- Contrôlée.
+- En attente de validation.
+- Validée.
+- Refusée.
+- Annulée.
+- Convertie en attribution.
+
+## 10.5. Règles
+
+- Une demande ne constitue pas automatiquement une carte valide.
+- Une demande refusée doit conserver son motif.
+- Une demande validée pourra donner lieu à une attribution.
+- Une demande ne devra pas produire une deuxième attribution active identique pour la même période.
+- Les demandes annulées resteront consultables dans l'historique.
+
+---
+
+# 11. APPLICATION MOBILE DE COLLECTE
+
+## 11.1. Fonctionnalités
+
+- Connexion sécurisée.
+- Consultation des campagnes affectées.
+- Recherche des personnes déjà enregistrées.
+- Création de personnes.
+- Modification autorisée des informations.
+- Création de demandes.
+- Formulaires dynamiques selon le type de carte.
+- Prise de photographie.
+- Importation d'une photographie si autorisée.
+- Ajout de documents.
+- Enregistrement local.
+- Synchronisation.
+- Consultation des retours de correction.
+
+## 11.2. Fonctionnement hors connexion
+
+L'application devra permettre aux agents de collecter les informations sans connexion Internet.
+
+Les données seront conservées localement jusqu'à leur synchronisation.
+
+Chaque opération locale devra disposer d'un identifiant technique unique afin d'éviter les doublons lors des tentatives de synchronisation.
+
+## 11.3. Synchronisation
+
+La synchronisation devra :
+- Envoyer les nouvelles fiches.
+- Envoyer les modifications autorisées.
+- Envoyer les photographies.
+- Récupérer les statuts actualisés.
+- Identifier les conflits.
+- Signaler les erreurs.
+- Permettre une nouvelle tentative sans duplication.
+
+Une opération devra être considérée comme synchronisée uniquement après confirmation du serveur.
+
+## 11.4. Gestion des conflits
+
+En cas de modification concurrente :
+- Le serveur devra conserver une version de référence.
+- L'application devra signaler le conflit.
+- Un utilisateur autorisé devra résoudre les modifications contradictoires.
+- Aucune donnée ne devra être écrasée silencieusement.
+
+## 11.5. Sécurité mobile
+
+- Stockage local protégé.
+- Jetons d'authentification sécurisés.
+- Déconnexion à distance ou révocation des sessions.
+- Suppression contrôlée des données locales après synchronisation complète, selon les besoins.
+- Aucune photographie personnelle ne devra être accessible publiquement par défaut.
+
+---
+
+# 12. GESTION DES PHOTOGRAPHIES ET DOCUMENTS
+
+## 12.1. Photographies
+
+Formats acceptés par défaut :
+- JPEG.
+- PNG.
+
+Les photographies devront respecter une taille maximale configurable, avec une limite initiale de 5 Mo par fichier avant traitement.
+
+La compression devra viser un poids d'environ 200 à 500 Ko lorsque la qualité le permet.
+
+Les images devront être orientées correctement et conserver une qualité suffisante pour la production des cartes.
+
+## 12.2. Documents justificatifs
+
+Formats autorisés par défaut :
+- PDF.
+- JPEG.
+- PNG.
+
+Taille maximale initiale recommandée : 10 Mo par document.
+
+## 12.3. Contrôles
+
+- Vérification du format réel du fichier.
+- Vérification de la taille.
+- Renommage technique sécurisé.
+- Contrôle des fichiers potentiellement dangereux.
+- Association à une personne ou à une demande.
+- Accès contrôlé.
+- Conservation de l'historique des remplacements.
+
+## 12.4. Stockage
+
+Les fichiers ne devront pas être stockés directement dans les tables SQL.
+
+Ils seront conservés dans un espace de stockage séparé.
+
+La base de données conservera les références, les métadonnées et les relations nécessaires.
+
+---
+
+# 13. CONTRÔLE ET VALIDATION
+
+## 13.1. Contrôle automatique
+
+Le système devra contrôler :
+- Les champs obligatoires.
+- Les formats.
+- Les longueurs.
+- Les dates.
+- Les références aux structures.
+- Les doublons potentiels.
+- La présence des photographies exigées.
+- La présence des justificatifs exigés.
+- La cohérence entre les dates de carte et de mandat.
+
+## 13.2. Contrôle humain
+
+Un contrôleur devra pouvoir :
+- Vérifier les données.
+- Visualiser la photographie.
+- Consulter les documents.
+- Signaler les erreurs.
+- Ajouter un commentaire.
+- Retourner le dossier.
+- Accepter le dossier pour l'étape suivante.
+
+## 13.3. Statuts de contrôle
+
+- En attente de contrôle.
+- En cours de contrôle.
+- À corriger.
+- Corrigé.
+- Contrôle accepté.
+- Contrôle refusé.
+
+## 13.4. Séparation des responsabilités
+
+La collecte et la validation finale devront être séparées autant que possible.
+
+Une modification importante après validation devra provoquer un retour vers le contrôle.
+
+---
+
+# 14. CONFIRMATION COLLECTIVE DES INFORMATIONS
+
+Pour les campagnes qui nécessitent la vérification des informations par les personnes concernées, le système devra proposer une procédure collective.
+
+## 14.1. Génération des listes
+
+L'administration pourra générer un PDF contenant les informations utiles à la vérification.
+
+Le document indiquera :
+- L'établissement.
+- Le type de carte.
+- La campagne.
+- La structure concernée.
+- La date de génération.
+- Le numéro de version.
+- Les informations à vérifier.
+
+## 14.2. Transmission
+
+La liste sera transmise au responsable de la structure concernée.
+
+Le responsable pourra l'afficher ou la partager avec les personnes concernées.
+
+## 14.3. Corrections
+
+Les personnes signaleront les erreurs au responsable.
+
+Le responsable regroupera les corrections sur le document ou sur une feuille complémentaire.
+
+L'administration effectuera les corrections dans l'application.
+
+## 14.4. Versionnement
+
+Chaque génération devra posséder :
+- Un numéro de version.
+- Une date.
+- Un utilisateur générateur.
+- Un nombre de personnes.
+- Une référence de campagne.
+
+Les anciennes versions devront rester consultables.
+
+## 14.5. Validation
+
+Le responsable autorisé pourra confirmer que la vérification collective a été réalisée.
+
+Cette confirmation ne remplacera pas le contrôle interne final.
+
+---
+
+# 15. GESTION DES ATTRIBUTIONS ET DU CYCLE DE VIE DES CARTES
+
+## 15.1. Attribution
+
+Une attribution devra contenir :
+- Une référence unique.
+- La personne concernée.
+- Le type de carte.
+- La demande d'origine.
+- La campagne éventuelle.
+- La date d'attribution.
+- La date de début de validité.
+- La date de fin de validité.
+- Le statut.
+- Le numéro de carte éventuel.
+
+## 15.2. Statuts
+
+- En préparation.
+- En attente de validation.
+- Validée.
+- Prête pour production.
+- En production.
+- Produite.
+- Prête à être délivrée.
+- Délivrée.
+- Active.
+- Expirée.
+- Suspendue.
+- Remplacée.
+- Annulée.
+
+## 15.3. Règles
+
+- Une attribution doit toujours être rattachée à une personne.
+- Une attribution doit avoir un type de carte.
+- Une attribution ne peut être produite avant validation.
+- Une attribution ne peut être délivrée avant production.
+- Une carte expirée ne doit plus être considérée comme active.
+- Une carte remplacée doit conserver son historique.
+- Une carte annulée ne doit plus être délivrée.
+- Les dates de validité doivent respecter les règles du type de carte.
+- Les cartes liées à un mandat doivent respecter la période de celui-ci.
+
+## 15.4. Renouvellement
+
+Le renouvellement doit créer une nouvelle attribution.
+
+L'ancienne attribution restera conservée.
+
+Les informations personnelles et photographies pourront être réutilisées après vérification de leur actualité.
+
+## 15.5. Remplacement
+
+Le remplacement devra obligatoirement préciser le motif.
+
+Motifs :
+- Perte.
+- Vol.
+- Détérioration.
+- Erreur d'impression.
+- Changement d'information.
+- Autre motif autorisé.
+
+L'ancienne attribution sera marquée comme remplacée ou annulée.
+
+---
+
+# 16. NUMÉROTATION DES CARTES
+
+La plateforme devra gérer les numéros de cartes de façon centralisée.
+
+## 16.1. Référence interne
+
+Chaque attribution possédera un identifiant interne unique, indépendant du numéro imprimé sur la carte.
+
+## 16.2. Numéro imprimé
+
+Le format du numéro imprimé sera configurable par type de carte.
+
+Format initial recommandé :
+
+- Code du type de carte.
+- Année ou période.
+- Numéro séquentiel.
+
+Exemple fictif : `ETU-2027-00001`.
+
+Pour une carte de délégué : `DEL-2027-00001`.
+
+## 16.3. Règles
+
+- Un numéro ne devra jamais être attribué deux fois dans le périmètre défini.
+- Les numéros annulés ne devront pas être réutilisés.
+- La génération devra être atomique côté serveur.
+- Les numéros devront être attribués au moment défini par le processus de validation.
+- Le format devra être modifiable pour les nouvelles attributions sans modifier les anciennes.
+
+---
+
+# 17. GESTION DE LA PRODUCTION
+
+Ce module permet de suivre les opérations après validation.
+
+## 17.1. Lots de production
+
+Les cartes pourront être regroupées dans des lots.
+
+Un lot comportera :
+- Référence.
+- Type de carte.
+- Campagne.
+- Date de création.
+- Responsable.
+- Nombre de cartes.
+- Statut.
+- Observations.
+
+## 17.2. Statuts d'un lot
+
+- Préparé.
+- Exporté.
+- En cours de production.
+- Partiellement produit.
+- Produit.
+- Suspendu.
+- Annulé.
+
+## 17.3. Suivi individuel
+
+Chaque carte devra pouvoir être marquée :
+- À produire.
+- En production.
+- Produite.
+- Défectueuse.
+- À réimprimer.
+- Annulée.
+
+## 17.4. Réimpression
+
+Une réimpression devra être associée à l'attribution concernée et comporter un motif.
+
+L'historique des productions et réimpressions devra être conservé.
+
+---
+
+# 18. GESTION DE LA DÉLIVRANCE
+
+## 18.1. Enregistrement de la remise
+
+L'agent de délivrance devra pouvoir enregistrer :
+- La carte.
+- Le bénéficiaire.
+- La date de remise.
+- L'agent responsable.
+- Le mode de confirmation.
+- Une observation éventuelle.
+
+## 18.2. Vérification
+
+Avant la remise :
+- Vérifier l'identité du bénéficiaire.
+- Vérifier le statut de la carte.
+- Vérifier qu'elle n'a pas déjà été délivrée.
+- Vérifier qu'elle n'est pas annulée ou remplacée.
+
+## 18.3. Statuts
+
+- En attente de remise.
+- Délivrée.
+- Non retirée.
+- Remise refusée.
+- Annulée.
+
+## 18.4. Règle
+
+Une carte ne devra pas être délivrée deux fois sans opération de correction autorisée.
+
+---
+
+# 19. IMPORTATION ET EXPORTATION DES DONNÉES
+
+## 19.1. Importation Excel
+
+L'application Web devra permettre d'importer des personnes à partir d'un fichier Excel utilisant un modèle fourni par l'application.
+
+Le processus devra comprendre :
+1. Téléchargement du modèle.
+2. Remplissage du fichier.
+3. Importation.
+4. Vérification des colonnes.
+5. Contrôle des formats.
+6. Détection des doublons.
+7. Présentation des erreurs.
+8. Confirmation de l'importation.
+9. Enregistrement des résultats.
+
+Une importation ne devra jamais modifier silencieusement les fiches existantes.
+
+Les erreurs devront être présentées avec le numéro de ligne et le champ concerné.
+
+## 19.2. Exportation
+
+Formats :
+- Excel (.xlsx).
+- CSV.
+- PDF.
+- ZIP.
+
+## 19.3. Export de production
+
+Un export de production pourra contenir :
+- Les informations personnelles nécessaires.
+- Les informations spécifiques du type de carte.
+- Le numéro de carte.
+- Les dates de validité.
+- Les photographies.
+- Un fichier de correspondance entre les identifiants et les photographies.
+
+## 19.4. Traçabilité
+
+Chaque export devra conserver :
+- La référence.
+- La campagne.
+- Le type de carte.
+- La date.
+- L'utilisateur.
+- Le nombre de personnes.
+- Le format.
+- La version des données.
+
+Les fichiers exportés devront être accessibles uniquement aux utilisateurs autorisés.
+
+---
+
+# 20. GESTION DES DOCUMENTS PDF
+
+La plateforme devra générer :
+
+- Listes de personnes.
+- Listes de contrôle.
+- Listes de corrections.
+- Listes de cartes validées.
+- Listes de production.
+- Listes de délivrance.
+- Rapports de campagne.
+- Historique des cartes.
+- Reçus ou attestations de remise, si cette option est activée.
+
+Chaque document devra afficher les informations pertinentes, la date et la référence de génération.
+
+Les modèles de documents devront être centralisés et personnalisables dans les limites prévues.
+
+---
+
+# 21. TABLEAU DE BORD ET STATISTIQUES
+
+## 21.1. Tableau de bord général
+
+Afficher :
+- Nombre total de personnes.
+- Nombre d'étudiants.
+- Nombre de membres du personnel.
+- Nombre de membres des organisations.
+- Nombre de types de cartes actifs.
+- Nombre de campagnes ouvertes.
+- Nombre de demandes.
+- Nombre de cartes validées.
+- Nombre de cartes en production.
+- Nombre de cartes produites.
+- Nombre de cartes délivrées.
+- Nombre de cartes expirées.
+
+## 21.2. Statistiques par campagne
+
+- Personnes concernées.
+- Dossiers collectés.
+- Dossiers en attente.
+- Dossiers à corriger.
+- Dossiers validés.
+- Cartes produites.
+- Cartes délivrées.
+- Cartes non retirées.
+
+## 21.3. Statistiques par agent
+
+- Nombre de fiches créées.
+- Nombre de fiches synchronisées.
+- Nombre de fiches retournées.
+- Nombre de dossiers corrigés.
+- Nombre de dossiers en attente.
+
+## 21.4. Rapports
+
+Les rapports devront être filtrables par :
+- Période.
+- Type de carte.
+- Campagne.
+- Structure.
+- Fonction.
+- Statut.
+- Agent.
+
+Les statistiques de personnes devront compter les individus uniques et non les attributions de cartes.
+
+---
+
+# 22. NOTIFICATIONS
+
+La plateforme devra intégrer un système de notifications internes.
+
+Événements :
+- Campagne affectée à un agent.
+- Nouvelle fiche à contrôler.
+- Fiche retournée.
+- Fiche corrigée.
+- Dossier validé.
+- Campagne proche de sa clôture.
+- Lot de production créé.
+- Lot prêt.
+- Carte disponible pour délivrance.
+- Carte proche de l'expiration, lorsque cela s'applique.
+
+Les notifications pourront être consultées dans l'application Web et mobile.
+
+Les notifications par e-mail pourront être ajoutées si l'établissement dispose d'un service adapté.
+
+Les SMS et WhatsApp ne sont pas obligatoires en V1.
+
+---
+
+# 23. JOURNAL D'ACTIVITÉ ET AUDIT
+
+Le système devra conserver un journal des opérations importantes.
+
+Événements à journaliser :
+- Connexion et déconnexion.
+- Création d'une personne.
+- Modification d'une fiche.
+- Fusion de personnes.
+- Création ou modification d'un type de carte.
+- Création et clôture d'une campagne.
+- Création d'une demande.
+- Validation ou refus.
+- Modification après validation.
+- Attribution d'un numéro de carte.
+- Création d'un lot.
+- Exportation.
+- Production.
+- Délivrance.
+- Remplacement.
+- Annulation.
+- Changement de permissions.
+- Réouverture d'une campagne.
+
+Chaque événement devra conserver :
+- Utilisateur.
+- Date et heure.
+- Action.
+- Objet concerné.
+- Résultat.
+- Motif lorsque nécessaire.
+
+Les utilisateurs ordinaires ne devront pas pouvoir modifier ou supprimer les journaux.
+
+---
+
+# 24. SÉCURITÉ ET PROTECTION DES DONNÉES
+
+## 24.1. Sécurité générale
+
+- HTTPS obligatoire en production.
+- Authentification sécurisée.
+- Permissions côté serveur.
+- Protection des API.
+- Hachage des mots de passe.
+- Protection contre les tentatives de connexion abusives.
+- Validation des données côté serveur.
+- Protection contre les fichiers dangereux.
+- Contrôle des accès aux photographies.
+- Journalisation des opérations sensibles.
+
+## 24.2. Protection des données personnelles
+
+- Collecter uniquement les informations nécessaires.
+- Limiter l'accès selon les rôles.
+- Ne pas exposer les photographies publiquement.
+- Protéger les fichiers exportés.
+- Ne pas conserver indéfiniment les données sans justification.
+- Définir une politique de conservation.
+- Prévoir les procédures de correction et d'archivage.
+- Encadrer les opérations de suppression définitive.
+
+## 24.3. Sauvegardes
+
+La politique initiale recommandée :
+- Sauvegarde quotidienne de la base de données.
+- Sauvegarde régulière des fichiers.
+- Conservation de plusieurs versions de sauvegarde.
+- Copie de sauvegarde indépendante du serveur principal.
+- Test périodique de restauration.
+
+Une sauvegarde qui n'a jamais été restaurée pour vérification ne devra pas être considérée comme suffisante.
+
+## 24.4. Gestion des incidents
+
+L'administration devra disposer d'une procédure pour :
+- Désactiver un compte compromis.
+- Révoquer une session.
+- Restaurer les données.
+- Signaler une perte de données.
+- Contrôler les exports exposés.
+- Réinitialiser les accès.
+
+---
+
+# 25. RÈGLES MÉTIER GÉNÉRALES
+
+Les règles suivantes constituent des contraintes obligatoires de conception.
+
+**R01 — Unicité des personnes :** une personne ne doit posséder qu'une seule fiche de référence.
+
+**R02 — Multiplicité des cartes :** une personne peut posséder plusieurs types de cartes.
+
+**R03 — Séparation des données :** les informations personnelles, académiques, professionnelles et associatives doivent être distinctes.
+
+**R04 — Types configurables :** les catégories de cartes doivent pouvoir être ajoutées sans développement spécifique.
+
+**R05 — Unicité des attributions :** une même attribution ne doit pas être créée plusieurs fois par erreur.
+
+**R06 — Campagnes indépendantes :** une nouvelle campagne ne doit pas écraser les anciennes.
+
+**R07 — Historique :** les anciennes cartes et appartenances doivent rester consultables.
+
+**R08 — Validation :** aucune carte ne doit passer en production sans validation autorisée.
+
+**R09 — Modification :** toute modification importante après validation doit être historisée et contrôlée.
+
+**R10 — Numérotation :** les numéros de cartes doivent être uniques dans leur périmètre.
+
+**R11 — Remplacement :** une carte remplacée ne doit plus être considérée comme active.
+
+**R12 — Expiration :** les cartes expirées doivent être identifiées automatiquement.
+
+**R13 — Mandats :** une carte liée à une fonction doit respecter la période de validité du mandat.
+
+**R14 — Synchronisation :** une donnée mobile ne doit être considérée comme synchronisée qu'après confirmation du serveur.
+
+**R15 — Doublons :** les correspondances potentielles doivent être signalées.
+
+**R16 — Sécurité :** toutes les permissions doivent être contrôlées par le backend.
+
+**R17 — Exports :** chaque export doit être traçable.
+
+**R18 — Fichiers :** les photographies et documents doivent être stockés séparément de la base SQL.
+
+**R19 — Suppression :** les personnes et cartes historiques ne doivent pas être supprimées définitivement par les opérations ordinaires.
+
+**R20 — Délivrance :** une carte ne peut pas être délivrée deux fois sans correction autorisée.
+
+**R21 — Campagne clôturée :** toute opération exceptionnelle sur une campagne clôturée doit être autorisée et historisée.
+
+**R22 — Validation collective :** la confirmation d'une liste par un responsable ne remplace pas le contrôle interne.
+
+**R23 — Données nécessaires :** chaque type de carte ne doit demander que les informations utiles à sa finalité.
+
+**R24 — Traçabilité :** les opérations administratives sensibles doivent laisser une trace.
+
+---
+
+# 26. PARAMÈTRES GÉNÉRAUX PAR DÉFAUT
+
+Les valeurs suivantes constituent la configuration initiale recommandée.
+
+| Paramètre | Valeur initiale |
+|---|---|
+| Établissement | INSTA |
+| Nombre d'établissements | 1 |
+| Application Web | React |
+| Application mobile | Flutter Android |
+| Backend | Django REST Framework |
+| Base de données | PostgreSQL |
+| API | REST |
+| Documentation API | OpenAPI / Swagger |
+| Authentification | Jetons d'accès et de renouvellement |
+| Stockage des fichiers | Stockage séparé compatible S3 |
+| Langue initiale | Français |
+| Fuseau horaire | Africa/N'Djamena |
+| Devise | Non applicable en V1 |
+| Format de date | JJ/MM/AAAA dans l'interface |
+| Format de stockage des dates | Standard ISO 8601 |
+| Pagination | 25 éléments par défaut |
+| Taille maximale photo | 5 Mo avant compression |
+| Taille cible photo | 200 à 500 Ko si la qualité le permet |
+| Taille maximale document | 10 Mo |
+| Formats photo | JPEG, PNG |
+| Formats document | PDF, JPEG, PNG |
+| Sauvegarde base de données | Quotidienne |
+| Journalisation | Activée |
+| Validation avant production | Obligatoire |
+| Suppression définitive | Réservée aux opérations autorisées |
+| Fonctionnement hors connexion | Activé pour la collecte mobile |
+| Comptes étudiants individuels | Non requis |
+| Multi-établissements | Désactivé |
+
+Les paramètres sensibles devront pouvoir être modifiés par les utilisateurs autorisés, sans intervention sur le code pour les réglages fonctionnels ordinaires.
+
+---
+
+# 27. ARCHITECTURE TECHNIQUE ET ORGANISATION DU CODE
+
+## 27.1. Architecture recommandée
+
+La V1 devra utiliser une architecture monolithique modulaire.
+
+Il n'est pas nécessaire d'utiliser des microservices pour ce projet.
+
+Le backend Django sera l'unique source de vérité pour les règles métier et les données centralisées.
+
+Les deux applications clientes communiqueront avec lui par API REST.
+
+## 27.2. Technologies
+
+**Backend :**
+- Python.
+- Django.
+- Django REST Framework.
+- PostgreSQL.
+- Documentation OpenAPI.
+- Gestion des fichiers.
+
+**Frontend Web :**
+- React.
+- Interface responsive.
+- Gestion des formulaires.
+- Tableaux et filtres.
+- Communication avec l'API.
+
+**Application mobile :**
+- Flutter.
+- Android.
+- Stockage local.
+- Synchronisation.
+- Appareil photo.
+
+**Infrastructure :**
+- Serveur Linux.
+- Serveur Web et reverse proxy.
+- HTTPS.
+- Base PostgreSQL.
+- Stockage de fichiers.
+- Sauvegardes indépendantes.
+
+## 27.3. Organisation fonctionnelle du backend
+
+Les modules devront être séparés par responsabilité :
+
+1. Accounts : utilisateurs, rôles et permissions.
+2. Persons : personnes et fiches personnelles.
+3. Structures : organisations, départements et filières.
+4. Memberships : appartenances et mandats.
+5. CardTypes : types de cartes et champs dynamiques.
+6. Campaigns : campagnes.
+7. Requests : demandes de cartes.
+8. Cards : attributions et cycle de vie.
+9. Collection : opérations de collecte et synchronisation.
+10. Validation : contrôle et validation.
+11. Production : lots et suivi de production.
+12. Delivery : délivrance des cartes.
+13. Files : photographies et documents.
+14. Exports : génération des fichiers.
+15. Reports : statistiques.
+16. Notifications : alertes.
+17. Audit : historique et journalisation.
+18. Settings : paramètres généraux.
+
+Les modules pourront être regroupés techniquement lorsque cela simplifie le développement, mais leurs responsabilités devront rester clairement séparées.
+
+## 27.4. Base de données
+
+Le modèle de données devra au minimum prendre en compte les entités suivantes :
+
+- User.
+- Role.
+- Permission.
+- Person.
+- PersonIdentifier.
+- AcademicRecord.
+- StaffRecord.
+- Structure.
+- Membership.
+- Mandate.
+- CardType.
+- CardField.
+- Campaign.
+- CampaignAssignment.
+- CardRequest.
+- RequestDocument.
+- CardAssignment.
+- CardNumberSequence.
+- CardProductionBatch.
+- ProductionItem.
+- CardDelivery.
+- PersonPhoto.
+- FileDocument.
+- ValidationRecord.
+- CorrectionRecord.
+- ExportRecord.
+- Notification.
+- AuditLog.
+- SystemSetting.
+
+Les relations, contraintes d'unicité, règles de suppression et index devront être définis pendant la conception du MCD et du MLD.
+
+## 27.5. Principe de conception de la base
+
+Les informations permanentes ne devront pas être dupliquées dans chaque campagne.
+
+Les informations propres à une période devront être historisées.
+
+Les attributions devront conserver une photographie ou une référence de version de l'information utilisée pour leur production, afin qu'une modification ultérieure de la fiche personnelle ne modifie pas rétroactivement une ancienne carte.
+
+---
+
+# 28. INTERFACES ATTENDUES
+
+## 28.1. Application Web
+
+Menu principal recommandé :
+
+1. Tableau de bord.
+2. Personnes.
+3. Types de cartes.
+4. Structures.
+5. Appartenances et mandats.
+6. Campagnes.
+7. Demandes.
+8. Collectes.
+9. Contrôles et validations.
+10. Listes PDF.
+11. Production.
+12. Délivrance.
+13. Exports.
+14. Statistiques et rapports.
+15. Notifications.
+16. Utilisateurs et permissions.
+17. Journal d'activité.
+18. Paramètres.
+
+Les menus visibles devront dépendre du rôle.
+
+## 28.2. Application mobile
+
+Écrans recommandés :
+
+1. Connexion.
+2. Tableau de bord.
+3. Mes campagnes.
+4. Recherche d'une personne.
+5. Nouvelle personne.
+6. Formulaire de collecte.
+7. Photographie.
+8. Pièces justificatives.
+9. Récapitulatif.
+10. Fiches enregistrées.
+11. Fiches à synchroniser.
+12. Historique de synchronisation.
+13. Retours de correction.
+14. Profil et déconnexion.
+
+L'interface devra rester simple, utilisable sur des appareils Android de gamme moyenne.
+
+---
+
+# 29. EXIGENCES NON FONCTIONNELLES
+
+- Interface simple et cohérente.
+- Temps de réponse raisonnable.
+- Pagination des listes.
+- Recherche performante.
+- Validation des données côté serveur.
+- Gestion claire des erreurs.
+- Synchronisation fiable.
+- Sauvegardes vérifiables.
+- Code maintenable.
+- Documentation technique.
+- Sécurité des fichiers.
+- Gestion des droits.
+- Possibilité d'ajouter des types de cartes.
+- Possibilité d'augmenter progressivement le volume de données.
+
+La plateforme devra être conçue pour fonctionner avec une connexion Internet parfois instable.
+
+La collecte mobile devra donc être autonome temporairement, sans chercher à rendre toute l'application Web utilisable hors connexion.
+
+---
+
+# 30. PLAN DE RÉALISATION
+
+Le développement devra suivre un ordre qui réduit les risques de reprise du code.
+
+## Phase 0 — Validation des spécifications
+
+- Valider les règles métier.
+- Confirmer les deux premiers types de cartes.
+- Confirmer les champs.
+- Identifier les structures réelles de l'INSTA.
+- Valider les rôles.
+- Valider le processus de production et de délivrance.
+
+## Phase 1 — Conception
+
+- MCD.
+- MLD.
+- Dictionnaire de données.
+- Diagramme des rôles et permissions.
+- Diagrammes des processus.
+- Architecture backend.
+- Maquettes Web.
+- Maquettes mobile.
+
+## Phase 2 — Socle technique
+
+- Dépôt Git.
+- Configuration Django.
+- Configuration PostgreSQL.
+- Gestion des utilisateurs.
+- Permissions.
+- API.
+- Gestion des fichiers.
+- Journalisation.
+
+## Phase 3 — Modules métier fondamentaux
+
+- Personnes.
+- Structures.
+- Appartenances.
+- Mandats.
+- Types de cartes.
+- Champs dynamiques.
+- Campagnes.
+
+## Phase 4 — Demandes et collecte
+
+- Demandes de cartes.
+- Application mobile.
+- Formulaires.
+- Photographies.
+- Stockage local.
+- Synchronisation.
+- Détection des doublons.
+
+## Phase 5 — Contrôle et validation
+
+- Contrôles automatiques.
+- Contrôle humain.
+- Corrections.
+- Listes PDF.
+- Confirmation collective.
+- Validation finale.
+
+## Phase 6 — Production et délivrance
+
+- Attributions.
+- Numérotation.
+- Lots de production.
+- Exports.
+- Suivi de production.
+- Délivrance.
+- Renouvellement.
+- Remplacement.
+
+## Phase 7 — Finalisation
+
+- Statistiques.
+- Notifications.
+- Tests de sécurité.
+- Tests de restauration.
+- Tests hors connexion.
+- Documentation.
+- Déploiement.
+- Formation.
+
+---
+
+# 31. TESTS ET CRITÈRES DE RECETTE
+
+La V1 devra satisfaire au minimum les scénarios suivants.
+
+### Test 1 — Création d'une personne
+
+Une personne est créée avec ses informations générales.
+
+Résultat attendu : une fiche unique est enregistrée avec un identifiant interne.
+
+### Test 2 — Création d'une deuxième carte
+
+Une personne déjà enregistrée reçoit une carte d'un autre type.
+
+Résultat attendu : la même fiche personnelle est réutilisée.
+
+### Test 3 — Création d'un type de carte
+
+Un administrateur crée un type de carte avec des champs spécifiques.
+
+Résultat attendu : le formulaire correspondant est disponible sans modification du code.
+
+### Test 4 — Mandat
+
+Un membre de la chambre des délégués reçoit un mandat.
+
+Résultat attendu : la fonction et les dates sont enregistrées et contrôlées.
+
+### Test 5 — Collecte hors connexion
+
+Un agent enregistre plusieurs personnes sans Internet.
+
+Résultat attendu : les fiches sont conservées localement et synchronisées ultérieurement sans duplication.
+
+### Test 6 — Doublon
+
+Un agent tente d'enregistrer une personne déjà présente.
+
+Résultat attendu : une alerte de correspondance apparaît.
+
+### Test 7 — Contrôle
+
+Un contrôleur retourne un dossier pour correction.
+
+Résultat attendu : le dossier change de statut et le motif est conservé.
+
+### Test 8 — Validation
+
+Un responsable valide un dossier contrôlé.
+
+Résultat attendu : l'opération est historisée et le dossier peut avancer vers la production.
+
+### Test 9 — Numérotation
+
+Plusieurs cartes sont validées simultanément.
+
+Résultat attendu : aucun numéro de carte n'est attribué deux fois.
+
+### Test 10 — Production
+
+Un lot de cartes est créé et marqué comme produit.
+
+Résultat attendu : le lot et chaque carte disposent d'un historique.
+
+### Test 11 — Délivrance
+
+Une carte produite est remise à son bénéficiaire.
+
+Résultat attendu : la date et l'agent responsable sont enregistrés.
+
+### Test 12 — Remplacement
+
+Une carte est déclarée perdue et remplacée.
+
+Résultat attendu : l'ancienne attribution est conservée et marquée comme remplacée.
+
+### Test 13 — Expiration
+
+Une carte dépasse sa date de validité.
+
+Résultat attendu : elle est identifiée comme expirée.
+
+### Test 14 — Export
+
+Un lot validé est exporté avec les photographies.
+
+Résultat attendu : le fichier de données et les photographies correspondent correctement.
+
+### Test 15 — Permissions
+
+Un agent tente d'effectuer une validation finale.
+
+Résultat attendu : l'opération est refusée par le backend.
+
+### Test 16 — Historique
+
+Un administrateur modifie une fiche personnelle.
+
+Résultat attendu : l'ancienne et la nouvelle valeur sont traçables.
+
+### Test 17 — Sauvegarde
+
+Une sauvegarde est restaurée dans un environnement de test.
+
+Résultat attendu : les données et les références aux fichiers sont cohérentes.
+
+---
+
+# 32. DÉCISIONS INITIALES RETENUES POUR ÉVITER LES AMBIGUÏTÉS
+
+Sauf modification expresse lors de la validation avec l'établissement, les décisions suivantes seront utilisées pour le développement :
+
+1. L'application est exclusivement destinée à l'INSTA.
+2. Le français est la langue initiale.
+3. L'application mobile cible Android.
+4. Les utilisateurs internes possèdent des comptes individuels.
+5. Les étudiants et membres n'ont pas besoin d'un compte pour vérifier leurs informations.
+6. Les personnes disposent d'une fiche unique.
+7. Plusieurs cartes peuvent être rattachées à une même personne.
+8. Les types de cartes sont configurables.
+9. Les champs spécifiques sont configurables.
+10. Les campagnes sont indépendantes.
+11. Les mandats sont historisés.
+12. Les demandes et les attributions sont deux éléments distincts.
+13. La validation interne est obligatoire avant la production.
+14. La confirmation collective est disponible lorsque la campagne le nécessite.
+15. La production et la délivrance sont suivies dans l'application.
+16. Les exports sont réservés aux utilisateurs autorisés.
+17. Les photos sont stockées séparément de PostgreSQL.
+18. Les collectes mobiles peuvent être réalisées hors connexion.
+19. Les suppressions définitives sont exceptionnelles.
+20. Les cartes anciennes restent consultables.
+21. Les numéros de cartes sont générés côté serveur.
+22. Les opérations sensibles sont journalisées.
+23. L'application utilise une architecture monolithique modulaire.
+24. Les fonctionnalités non indispensables à la première mise en service sont reportées.
+
+---
+
+# 33. ÉVOLUTIONS POSSIBLES APRÈS LA V1
+
+Les évolutions suivantes pourront être étudiées après la mise en service :
+
+- Génération de QR codes sur les cartes.
+- Vérification de validité d'une carte par scan.
+- Impression directe depuis l'application.
+- Personnalisation avancée des modèles graphiques.
+- Signature électronique des validations.
+- Portail de consultation pour les étudiants.
+- Demande de carte en ligne.
+- Notifications par SMS ou WhatsApp.
+- Application iOS.
+- Importation automatisée depuis un système de scolarité.
+- Statistiques avancées.
+- Gestion de plusieurs établissements dans une version distincte.
+
+Ces évolutions ne devront pas retarder la livraison de la première version.
+
+---
+
+# 34. CONCLUSION ET RÉFÉRENCE DE DÉVELOPPEMENT
+
+APP DE CARTE INSTA doit être développé comme un système centralisé de gestion des personnes, des organisations et des cartes d'identification au sein d'un seul établissement.
+
+Sa conception doit permettre de prendre en charge différents types de cartes sans dupliquer les personnes et sans développer une application distincte pour chaque catégorie.
+
+Le système devra couvrir le cycle de vie complet :
+
+**Personne → Appartenance → Demande → Collecte → Contrôle → Validation → Attribution → Production → Délivrance → Renouvellement ou remplacement.**
+
+Le développement devra privilégier :
+- La simplicité de maintenance.
+- La fiabilité des données.
+- La sécurité.
+- La traçabilité.
+- La réutilisation des informations.
+- La facilité de collecte.
+- La possibilité d'ajouter de nouvelles catégories de cartes.
+
+**Nom officiel du projet : APP DE CARTE INSTA**  
+**Version de référence : 2.0**  
+**Établissement cible : INSTA uniquement**  
+**Interfaces : Web d'administration et mobile Android de collecte**  
+**Architecture : Django REST Framework, React, Flutter et PostgreSQL**  
+**Statut : Spécifications fonctionnelles de référence pour la conception et le développement de la V1.**

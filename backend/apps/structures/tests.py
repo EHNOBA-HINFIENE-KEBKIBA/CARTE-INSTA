@@ -1,0 +1,105 @@
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from apps.personnes.models import Personne
+from .models import Structure
+
+
+class StructuresApiTests(APITestCase):
+    def setUp(self):
+        utilisateur_modele = get_user_model()
+        self.utilisateur = utilisateur_modele.objects.create_user(
+            email="agent.structures@example.com",
+            password="MotDePasseTresSolide!2026",
+        )
+        self.client.force_authenticate(self.utilisateur)
+        self.personne = Personne.objects.create(
+            nom="Mahamat",
+            prenoms="Ali",
+        )
+
+    def test_creer_structure_hierarchique(self):
+        etablissement = self.client.post(
+            reverse("structure-list"),
+            {
+                "nom": "INSTA",
+                "code": "INSTA",
+                "type_structure": "ETABLISSEMENT",
+            },
+            format="json",
+        )
+        structure_parente = etablissement.data["id"]
+
+        reponse = self.client.post(
+            reverse("structure-list"),
+            {
+                "nom": "Informatique",
+                "code": "INFO",
+                "type_structure": "FILIERE",
+                "structure_parente": structure_parente,
+            },
+            format="json",
+        )
+
+        self.assertEqual(etablissement.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(reponse.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(reponse.data["structure_parente"], structure_parente)
+
+    def test_recherche_structure(self):
+        Structure.objects.create(
+            nom="Département informatique",
+            code="DEP_INFO",
+            type_structure="DEPARTEMENT",
+        )
+
+        reponse = self.client.get(
+            reverse("structure-list"),
+            {"recherche": "informatique"},
+        )
+
+        self.assertEqual(reponse.status_code, status.HTTP_200_OK)
+        self.assertEqual(reponse.data["count"], 1)
+
+    def test_creer_appartenance(self):
+        structure = Structure.objects.create(
+            nom="Service informatique",
+            code="SERV_INFO",
+            type_structure="SERVICE",
+        )
+
+        reponse = self.client.post(
+            reverse("appartenance-list"),
+            {
+                "personne": self.personne.pk,
+                "structure": structure.pk,
+                "fonction": "Technicien",
+                "date_debut": "2026-01-01",
+            },
+            format="json",
+        )
+
+        self.assertEqual(reponse.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(reponse.data["fonction"], "Technicien")
+
+    def test_mandat_refuse_date_invalide(self):
+        organisation = Structure.objects.create(
+            nom="Chambre des délégués",
+            code="CHAMBRE",
+            type_structure="ORGANISATION",
+        )
+
+        reponse = self.client.post(
+            reverse("mandat-list"),
+            {
+                "personne": self.personne.pk,
+                "organisation": organisation.pk,
+                "fonction": "Président",
+                "date_debut": "2026-12-01",
+                "date_fin_prevue": "2026-01-01",
+            },
+            format="json",
+        )
+
+        self.assertEqual(reponse.status_code, status.HTTP_400_BAD_REQUEST)
