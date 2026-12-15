@@ -9,6 +9,7 @@ import {
 } from 'react-bootstrap'
 import {
   Link,
+  Navigate,
   NavLink,
   Outlet,
   Route,
@@ -21,6 +22,12 @@ import { roleLabels, type UserRole } from './features/auth/types'
 import { PersonnesPage } from './features/referentiels/PersonnesPage'
 import { StructuresPage } from './features/referentiels/StructuresPage'
 import { TypesCartesPage } from './features/referentiels/TypesCartesPage'
+import { CampagnesPage } from './features/cycle/CampagnesPage'
+import { DemandesPage } from './features/cycle/DemandesPage'
+import { ValidationPage } from './features/validation/ValidationPage'
+import { ProductionPage } from './features/production/ProductionPage'
+import { DelivrancePage } from './features/production/DelivrancePage'
+import { PilotagePage } from './features/pilotage/PilotagePage'
 import './App.css'
 
 type NavigationItem = {
@@ -48,6 +55,19 @@ const validationRoles: UserRole[] = [
   'CONTROLEUR',
   'RESPONSABLE_VALIDATION',
 ]
+const campaignRoles: UserRole[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'AGENT',
+  'CONTROLEUR',
+  'RESPONSABLE_VALIDATION',
+]
+const productionRoles: UserRole[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'RESPONSABLE_PRODUCTION',
+]
+const deliveryRoles: UserRole[] = ['SUPER_ADMIN', 'ADMIN', 'AGENT_DELIVRANCE']
 
 const navigationSections: { title: string; items: NavigationItem[] }[] = [
   {
@@ -81,23 +101,27 @@ const navigationSections: { title: string; items: NavigationItem[] }[] = [
       {
         label: 'Campagnes',
         icon: 'bi-megaphone',
-        roles: ['SUPER_ADMIN', 'ADMIN', 'AGENT', 'CONTROLEUR', 'RESPONSABLE_VALIDATION'],
+        to: '/campagnes',
+        roles: campaignRoles,
       },
       {
         label: 'Demandes',
         icon: 'bi-inbox',
-        roles: ['SUPER_ADMIN', 'ADMIN', 'AGENT', 'CONTROLEUR', 'RESPONSABLE_VALIDATION'],
+        to: '/demandes',
+        roles: campaignRoles,
       },
-      { label: 'Validation', icon: 'bi-clipboard-check', roles: validationRoles },
+      { label: 'Validation', icon: 'bi-clipboard-check', to: '/validation', roles: validationRoles },
       {
         label: 'Production',
         icon: 'bi-printer',
-        roles: ['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_PRODUCTION'],
+        to: '/production',
+        roles: productionRoles,
       },
       {
         label: 'Délivrance',
         icon: 'bi-box-arrow-up-right',
-        roles: ['SUPER_ADMIN', 'ADMIN', 'AGENT_DELIVRANCE'],
+        to: '/delivrance',
+        roles: deliveryRoles,
       },
     ],
   },
@@ -107,9 +131,10 @@ const navigationSections: { title: string; items: NavigationItem[] }[] = [
       {
         label: 'Rapports et exports',
         icon: 'bi-bar-chart',
+        to: '/pilotage',
         roles: ['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_PRODUCTION'],
       },
-      { label: 'Paramètres', icon: 'bi-gear', roles: administrationRoles },
+      { label: 'Paramètres', icon: 'bi-gear', to: '/pilotage?onglet=administration', roles: administrationRoles },
     ],
   },
 ]
@@ -197,8 +222,8 @@ function DashboardPage() {
           <div>
             <h2>Une base prête pour les prochains modules</h2>
             <p>
-              Le module Référentiels est disponible. Les autres modules métier
-              seront intégrés progressivement.
+              Les modules de collecte, de validation, de production et de pilotage
+              sont maintenant accessibles selon votre profil.
             </p>
           </div>
         </Card.Body>
@@ -222,13 +247,27 @@ function DashboardPage() {
           },
           {
             icon: 'bi-arrow-repeat',
-            title: 'Cycle des cartes',
-            description: 'Campagnes, demandes et validations',
+            title: 'Campagnes et demandes',
+            description: 'Collecte, synchronisation et suivi des demandes',
+            to: '/campagnes',
+          },
+          {
+            icon: 'bi-clipboard-check',
+            title: 'Validation',
+            description: 'Contrôles, corrections et décisions finales',
+            to: '/validation',
           },
           {
             icon: 'bi-printer',
-            title: 'Production',
-            description: 'Lots, suivi de production et délivrance',
+            title: 'Production et délivrance',
+            description: 'Attributions, lots, fabrication et remise des cartes',
+            to: '/production',
+          },
+          {
+            icon: 'bi-bar-chart',
+            title: 'Pilotage',
+            description: 'Tableau de bord, rapports et administration',
+            to: '/pilotage',
           },
         ].map((module) => (
           <div className="col-12 col-md-6 col-xl-4" key={module.title}>
@@ -277,6 +316,13 @@ function NotFoundPage() {
       </Link>
     </div>
   )
+}
+
+function RequireRole({ roles }: { roles: UserRole[] }) {
+  const { user } = useAuth()
+  return user && roles.includes(user.role)
+    ? <Outlet />
+    : <Navigate replace to="/" />
 }
 
 function AppShell() {
@@ -395,6 +441,22 @@ function App() {
           <Route element={<PersonnesPage />} path="personnes" />
           <Route element={<StructuresPage />} path="structures" />
           <Route element={<TypesCartesPage />} path="types-cartes" />
+          <Route element={<RequireRole roles={campaignRoles} />}>
+            <Route element={<CampagnesPage />} path="campagnes" />
+            <Route element={<DemandesPage />} path="demandes" />
+          </Route>
+          <Route element={<RequireRole roles={validationRoles} />}>
+            <Route element={<ValidationPage />} path="validation" />
+          </Route>
+          <Route element={<RequireRole roles={productionRoles} />}>
+            <Route element={<ProductionPage />} path="production" />
+          </Route>
+          <Route element={<RequireRole roles={deliveryRoles} />}>
+            <Route element={<DelivrancePage />} path="delivrance" />
+          </Route>
+          <Route element={<RequireRole roles={allRoles} />}>
+            <Route element={<PilotagePage />} path="pilotage" />
+          </Route>
           <Route element={<NotFoundPage />} path="*" />
         </Route>
       </Route>

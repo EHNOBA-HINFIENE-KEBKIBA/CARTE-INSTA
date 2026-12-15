@@ -188,22 +188,32 @@ function AssignmentsModal({
   onHide: () => void
   onChanged: () => void
 }) {
-  const [agentId, setAgentId] = useState('')
+  const [agentsText, setAgentsText] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   async function addAssignment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const agentIds = [...new Set(
+      agentsText
+        .split(/[\s,;]+/)
+        .map((value) => Number(value))
+        .filter((value) => Number.isInteger(value) && value > 0),
+    )]
+    if (agentIds.length === 0) {
+      setError('Saisissez au moins un identifiant numérique de compte agent.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
-      requireData(
-        await apiRequest('/affectations-campagnes/', {
+      for (const agent of agentIds) {
+        requireData(await apiRequest('/affectations-campagnes/', {
           method: 'POST',
-          body: JSON.stringify({ campagne: campaign.id, agent: Number(agentId) }),
-        }),
-      )
-      setAgentId('')
+          body: JSON.stringify({ campagne: campaign.id, agent }),
+        }))
+      }
+      setAgentsText('')
       onChanged()
     } catch (saveError) {
       setError(apiErrorMessage(saveError))
@@ -230,18 +240,16 @@ function AssignmentsModal({
       <Modal.Body>
         {error && <Alert variant="danger">{error}</Alert>}
         <p className="text-secondary small">
-          Saisissez l’identifiant du compte agent. Les affectations actuelles sont
+          Saisissez les identifiants des comptes agents, séparés par des virgules ou espaces. Les affectations actuelles sont
           conservées avec la campagne.
         </p>
         <Form className="d-flex gap-2 mb-3" onSubmit={addAssignment}>
           <Form.Control
-            aria-label="Identifiant du compte agent"
-            min={1}
-            onChange={(event) => setAgentId(event.target.value)}
+            aria-label="Identifiants des comptes agents"
+            onChange={(event) => setAgentsText(event.target.value)}
             placeholder="ID du compte agent"
             required
-            type="number"
-            value={agentId}
+            value={agentsText}
           />
           <Button disabled={saving} type="submit">
             Affecter

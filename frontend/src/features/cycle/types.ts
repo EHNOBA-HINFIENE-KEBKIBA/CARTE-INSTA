@@ -94,7 +94,10 @@ export type PersonOption = {
   prenoms: string
 }
 
-export type CampaignCardType = Pick<CardType, 'id' | 'nom' | 'code' | 'champs' | 'actif'>
+export type CampaignCardType = Pick<
+  CardType,
+  'id' | 'nom' | 'code' | 'champs' | 'actif' | 'documents_obligatoires'
+>
 
 export const campaignStatusLabels: Record<CampaignStatus, string> = {
   BROUILLON: 'Brouillon',

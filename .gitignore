@@ -1,22 +1,29 @@
 # Python
 __pycache__/
 *.py[cod]
+*.log
 venv/
 .env
-*.log
+.env.*
 
 # Django
-backend/db.sqlite3
-backend/media/
-backend/staticfiles/
+db.sqlite3
+media/
+staticfiles/
 
-# React
-frontend/node_modules/
-frontend/dist/
+# Node.js
+node_modules/
+dist/
+.npm/
+
+# React / Vite
+coverage/
 
 # Flutter
-mobile/.dart_tool/
-mobile/build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
 
 # IDE
 .vscode/

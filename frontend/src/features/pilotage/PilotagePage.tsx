@@ -11,11 +11,11 @@ import {
   Table,
 } from 'react-bootstrap'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../auth/useAuth'
 import { apiRequest, downloadApiFile } from '../../shared/api/client'
 import { PageHeading } from '../../shared/components/PageHeading'
-import { PaginationControls } from '../../shared/components/PaginationControls'
 import { apiErrorMessage, fetchAll, requireData } from '../cycle/api'
-import type { Campaign, CampaignCardType, PageResult } from '../cycle/types'
+import type { Campaign, CampaignCardType } from '../cycle/types'
 import type { AuthUser, UserRole } from '../auth/types'
 
 type DashboardData = {
@@ -196,19 +196,20 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
 
   useEffect(() => {
     let active = true
-    const requests: Promise<unknown>[] = [
+    Promise.all([
       fetchAll<Campaign>('/campagnes/'),
       fetchAll<CampaignCardType>('/types-cartes/'),
       fetchAll<ExportRecord>('/exports/historique/'),
-    ]
-    if (canImport) requests.push(apiRequest<ImportHistory[]>('/importations/personnes/').then((items) => items ?? []))
-    Promise.all(requests)
-      .then((values) => {
+      canImport
+        ? apiRequest<ImportHistory[]>('/importations/personnes/').then((items) => items ?? [])
+        : Promise.resolve([] as ImportHistory[]),
+    ])
+      .then(([campaignItems, cardTypeItems, exportItems, importItems]) => {
         if (active) {
-          setCampaigns(values[0] as Campaign[])
-          setCardTypes(values[1] as CampaignCardType[])
-          setExports(values[2] as ExportRecord[])
-          if (canImport) setImports((values[3] as ImportHistory[]) ?? [])
+          setCampaigns(campaignItems)
+          setCardTypes(cardTypeItems)
+          setExports(exportItems)
+          if (canImport) setImports(importItems)
           setError(null)
         }
       })
@@ -526,15 +527,16 @@ function AdministrationPanel({ role }: { role: UserRole }) {
 
   useEffect(() => {
     let active = true
-    const requests: Promise<unknown>[] = [fetchAll<SystemParameter>('/parametres/')]
-    if (canManageUsers) requests.push(fetchAll<AuthUser>('/users/'))
-    if (canReadJournal) requests.push(fetchAll<ActivityLog>('/journal/'))
-    Promise.all(requests)
-      .then((values) => {
+    Promise.all([
+      fetchAll<SystemParameter>('/parametres/'),
+      canManageUsers ? fetchAll<AuthUser>('/users/') : Promise.resolve([] as AuthUser[]),
+      canReadJournal ? fetchAll<ActivityLog>('/journal/') : Promise.resolve([] as ActivityLog[]),
+    ])
+      .then(([parameterItems, userItems, journalItems]) => {
         if (active) {
-          setParameters(values[0] as SystemParameter[])
-          if (canManageUsers) setUsers(values[1] as AuthUser[])
-          if (canReadJournal) setJournal(values[canManageUsers ? 2 : 1] as ActivityLog[])
+          setParameters(parameterItems)
+          if (canManageUsers) setUsers(userItems)
+          if (canReadJournal) setJournal(journalItems)
           setError(null)
         }
       })
@@ -616,8 +618,8 @@ function AdministrationPanel({ role }: { role: UserRole }) {
 
 export function PilotagePage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const [role, setRole] = useState<UserRole>('AGENT')
-  const { currentRole } = useCurrentRole(setRole)
+  const { user } = useAuth()
+  const currentRole = user?.role ?? 'AGENT'
   const activeTab = searchParams.get('onglet') ?? 'tableau'
   const allowedTabs = ['tableau', 'donnees', 'notifications', 'administration']
   const selectedTab = allowedTabs.includes(activeTab) ? activeTab : 'tableau'
@@ -642,24 +644,4 @@ export function PilotagePage() {
       </div>
     </div>
   )
-}
-
-function useCurrentRole(setRole: (role: UserRole) => void): { currentRole: UserRole } {
-  const context = requireAuthUser()
-  setRole(context.role)
-  return { currentRole: context.role }
-}
-
-function requireAuthUser(): AuthUser {
-  // This helper is replaced by the component hook below to keep role reads reactive.
-  return {
-    id: 0,
-    email: '',
-    first_name: '',
-    last_name: '',
-    telephone: '',
-    role: 'AGENT',
-    account_status: 'ACTIVE',
-    date_joined: '',
-  }
 }

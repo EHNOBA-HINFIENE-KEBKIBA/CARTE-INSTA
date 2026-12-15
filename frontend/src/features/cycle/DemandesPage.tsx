@@ -46,7 +46,9 @@ const requestOrigins = [
 ] as const
 
 type RequestFormProps = {
+  request?: CardRequest
   people: PersonOption[]
+  structures: { id: number; nom: string; code: string }[]
   cardTypes: CampaignCardType[]
   campaigns: Campaign[]
   onHide: () => void
@@ -54,20 +56,27 @@ type RequestFormProps = {
 }
 
 function RequestModal({
+  request: editingRequest,
   people,
+  structures,
   cardTypes,
   campaigns,
   onHide,
   onSaved,
 }: RequestFormProps) {
-  const [form, setForm] = useState({
-    personne: '',
-    type_carte: '',
-    campagne: '',
-    origine: 'ADMINISTRATEUR',
-    motif: 'PREMIERE_DELIVRANCE',
-    informations_specifiques: {} as Record<string, string>,
-  })
+  const [form, setForm] = useState(() => ({
+    personne: editingRequest ? String(editingRequest.personne) : '',
+    type_carte: editingRequest ? String(editingRequest.type_carte) : '',
+    campagne: editingRequest?.campagne ? String(editingRequest.campagne) : '',
+    origine: editingRequest?.origine ?? 'ADMINISTRATEUR',
+    motif: editingRequest?.motif ?? 'PREMIERE_DELIVRANCE',
+    informations_specifiques: Object.fromEntries(
+      Object.entries(editingRequest?.informations_specifiques ?? {}).map(([key, value]) => [
+        key,
+        String(value),
+      ]),
+    ),
+  }))
   const [documents, setDocuments] = useState<File[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -96,6 +105,21 @@ function RequestModal({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const invalidFile = documents.find(
+      (file) =>
+        file.size > 10 * 1024 * 1024
+        || !/\.(pdf|jpe?g|png)$/i.test(file.name),
+    )
+    if (invalidFile) {
+      setError(
+        `${invalidFile.name} dépasse 10 Mo ou n’est pas un PDF, JPEG ou PNG.`,
+      )
+      return
+    }
+    if (selectedType?.documents_obligatoires && documents.length === 0 && !editingRequest) {
+      setError('Ajoutez au moins un document justificatif pour ce type de carte.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -105,21 +129,24 @@ function RequestModal({
           return [code, specificValue(field?.type_champ ?? '', value)]
         }),
       )
-      const request = requireData(
-        await apiRequest<CardRequest>('/demandes-cartes/', {
-          method: 'POST',
-          body: JSON.stringify({
-            personne: Number(form.personne),
-            type_carte: Number(form.type_carte),
-            campagne: form.campagne ? Number(form.campagne) : null,
-            origine: form.origine,
-            motif: form.motif,
-            statut: 'SOUMISE',
-            informations_specifiques: informationsSpecifiques,
-          }),
-        }),
+      const savedRequest = requireData(
+        await apiRequest<CardRequest>(
+          editingRequest ? `/demandes-cartes/${editingRequest.id}/` : '/demandes-cartes/',
+          {
+            method: editingRequest ? 'PATCH' : 'POST',
+            body: JSON.stringify({
+              personne: Number(form.personne),
+              type_carte: Number(form.type_carte),
+              campagne: form.campagne ? Number(form.campagne) : null,
+              origine: form.origine,
+              motif: form.motif,
+              statut: editingRequest ? 'EN_ATTENTE_CONTROLE' : 'SOUMISE',
+              informations_specifiques: informationsSpecifiques,
+            }),
+          },
+        ),
       )
-      await onSaved(request, documents)
+      await onSaved(savedRequest, documents)
     } catch (saveError) {
       setError(apiErrorMessage(saveError))
     } finally {
@@ -131,7 +158,7 @@ function RequestModal({
     <Modal onHide={onHide} scrollable show size="lg">
       <Form onSubmit={submit}>
         <Modal.Header closeButton>
-          <Modal.Title>Nouvelle demande de carte</Modal.Title>
+          <Modal.Title>{editingRequest ? `Compléter ${editingRequest.reference}` : 'Nouvelle demande de carte'}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           {error && <Alert variant="danger">{error}</Alert>}
@@ -161,7 +188,11 @@ function RequestModal({
                     setForm({
                       ...form,
                       type_carte: event.target.value,
-                      informations_specifiques: {},
+                      informations_specifiques: Object.fromEntries(
+                        (cardTypes.find((type) => type.id === Number(event.target.value))?.champs ?? [])
+                          .filter((field) => field.actif)
+                          .map((field) => [field.code, field.valeur_defaut]),
+                      ),
                     })
                   }
                   required
@@ -223,7 +254,20 @@ function RequestModal({
                   <div className="col-md-6" key={field.id ?? field.code}>
                     <Form.Group controlId={`request-field-${field.code}`}>
                       <Form.Label>{field.libelle}{field.obligatoire ? ' *' : ''}</Form.Label>
-                      {field.type_champ === 'LISTE' ? (
+                      {field.type_champ === 'STRUCTURE' ? (
+                        <Form.Select
+                          onChange={(event) => updateSpecific(field.code, event.target.value)}
+                          required={field.obligatoire}
+                          value={form.informations_specifiques[field.code] ?? ''}
+                        >
+                          <option value="">Sélectionner une structure</option>
+                          {structures.map((structure) => (
+                            <option key={structure.id} value={structure.id}>
+                              {structure.nom} · {structure.code}
+                            </option>
+                          ))}
+                        </Form.Select>
+                      ) : field.type_champ === 'LISTE' ? (
                         <Form.Select
                           onChange={(event) => updateSpecific(field.code, event.target.value)}
                           required={field.obligatoire}
@@ -248,7 +292,7 @@ function RequestModal({
                           onChange={(event) => updateSpecific(field.code, event.target.value)}
                           required={field.obligatoire}
                           type={field.type_champ === 'DATE' ? 'date' : field.type_champ === 'NOMBRE' ? 'number' : 'text'}
-                          value={form.informations_specifiques[field.code] ?? field.valeur_defaut}
+                          value={form.informations_specifiques[field.code] ?? ''}
                         />
                       )}
                     </Form.Group>
@@ -278,7 +322,7 @@ function RequestModal({
         <Modal.Footer>
           <Button onClick={onHide} variant="outline-secondary">Annuler</Button>
           <Button disabled={saving} type="submit">
-            {saving ? <Spinner animation="border" size="sm" /> : 'Soumettre la demande'}
+            {saving ? <Spinner animation="border" size="sm" /> : editingRequest ? 'Renvoyer au contrôle' : 'Soumettre la demande'}
           </Button>
         </Modal.Footer>
       </Form>
@@ -289,6 +333,7 @@ function RequestModal({
 export function DemandesPage() {
   const [items, setItems] = useState<CardRequest[]>([])
   const [people, setPeople] = useState<PersonOption[]>([])
+  const [structures, setStructures] = useState<{ id: number; nom: string; code: string }[]>([])
   const [cardTypes, setCardTypes] = useState<CampaignCardType[]>([])
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [total, setTotal] = useState(0)
@@ -300,6 +345,7 @@ export function DemandesPage() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState<CardRequest | null>(null)
   const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
@@ -310,15 +356,17 @@ export function DemandesPage() {
     Promise.all([
       apiRequest<PageResult<CardRequest>>(`/demandes-cartes/?${params}`),
       fetchAll<PersonOption>('/personnes/'),
+      fetchAll<{ id: number; nom: string; code: string }>('/structures/'),
       fetchAll<CampaignCardType>('/types-cartes/'),
       fetchAll<Campaign>('/campagnes/'),
     ])
-      .then(([response, personItems, types, campaignItems]) => {
+      .then(([response, personItems, structureItems, types, campaignItems]) => {
         const pageData = requireData(response)
         if (active) {
           setItems(pageData.results)
           setTotal(pageData.count)
           setPeople(personItems)
+          setStructures(structureItems)
           setCardTypes(types)
           setCampaigns(campaignItems)
           setError(null)
@@ -341,6 +389,7 @@ export function DemandesPage() {
 
   async function saved(request: CardRequest, files: File[]) {
     setModalOpen(false)
+    setEditing(null)
     setSuccess(`Demande ${request.reference} soumise.`)
     setError(null)
     if (files.length > 0) {
@@ -375,7 +424,7 @@ export function DemandesPage() {
   return (
     <div className="page-content">
       <PageHeading
-        action={<Button onClick={() => setModalOpen(true)}><i aria-hidden="true" className="bi bi-plus-lg me-2" />Nouvelle demande</Button>}
+        action={<Button onClick={() => { setEditing(null); setModalOpen(true) }}><i aria-hidden="true" className="bi bi-plus-lg me-2" />Nouvelle demande</Button>}
         description="Soumettez et suivez les demandes, leurs pièces justificatives et leur statut."
         title="Demandes de cartes"
       />
@@ -401,12 +450,12 @@ export function DemandesPage() {
       </div>
       <div className="reference-table-wrap">
         <Table className="reference-table" hover responsive>
-          <thead><tr><th>Référence / personne</th><th>Carte</th><th>Campagne</th><th>Motif</th><th>Date</th><th>Statut</th><th>Documents</th></tr></thead>
+          <thead><tr><th>Référence / personne</th><th>Carte</th><th>Campagne</th><th>Motif</th><th>Date</th><th>Statut</th><th>Documents</th><th aria-label="Actions" /></tr></thead>
           <tbody>
             {loading ? (
-              <tr><td className="table-state" colSpan={7}><Spinner animation="border" size="sm" /> Chargement…</td></tr>
+              <tr><td className="table-state" colSpan={8}><Spinner animation="border" size="sm" /> Chargement…</td></tr>
             ) : items.length === 0 ? (
-              <tr><td className="table-state" colSpan={7}>Aucune demande trouvée.</td></tr>
+              <tr><td className="table-state" colSpan={8}>Aucune demande trouvée.</td></tr>
             ) : items.map((item) => {
               const person = peopleById.get(item.personne)
               return (
@@ -426,6 +475,17 @@ export function DemandesPage() {
                       </div>
                     )}
                   </td>
+                  <td className="text-end">
+                    {item.statut === 'A_CORRIGER' && (
+                      <Button
+                        onClick={() => { setEditing(item); setModalOpen(false) }}
+                        size="sm"
+                        variant="outline-primary"
+                      >
+                        Compléter
+                      </Button>
+                    )}
+                  </td>
                 </tr>
               )
             })}
@@ -433,7 +493,18 @@ export function DemandesPage() {
         </Table>
         <PaginationControls onChange={(nextPage) => { setLoading(true); setPage(nextPage) }} page={page} pageSize={pageSize} total={total} />
       </div>
-      {modalOpen && <RequestModal campaigns={campaigns} cardTypes={cardTypes} onHide={() => setModalOpen(false)} onSaved={saved} people={people} />}
+      {(modalOpen || editing) && (
+        <RequestModal
+          key={editing?.id ?? 'new-request'}
+          campaigns={campaigns}
+          cardTypes={cardTypes}
+          onHide={() => { setModalOpen(false); setEditing(null) }}
+          onSaved={saved}
+          people={people}
+          structures={structures}
+          request={editing ?? undefined}
+        />
+      )}
     </div>
   )
 }
