@@ -1,16 +1,31 @@
 from rest_framework import status, viewsets
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenViewBase
 
 from .models import User
 from .permissions import IsSuperAdmin
-from .serializers import AccountTokenSerializer, CreateUserSerializer, UserSerializer
+from .serializers import (
+    AccountTokenSerializer,
+    CreateUserSerializer,
+    LogoutSerializer,
+    UserSerializer,
+)
 
 
 class AccountTokenView(TokenViewBase):
     serializer_class = AccountTokenSerializer
+
+
+class AccountLogoutView(APIView):
+    permission_classes = (AllowAny,)
+
+    def post(self, request):
+        serializer = LogoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.validated_data["refresh"].blacklist()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class CurrentUserView(APIView):

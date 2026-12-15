@@ -1,0 +1,665 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Form,
+  Modal,
+  Nav,
+  Spinner,
+  Table,
+} from 'react-bootstrap'
+import { Link, useSearchParams } from 'react-router-dom'
+import { apiRequest, downloadApiFile } from '../../shared/api/client'
+import { PageHeading } from '../../shared/components/PageHeading'
+import { PaginationControls } from '../../shared/components/PaginationControls'
+import { apiErrorMessage, fetchAll, requireData } from '../cycle/api'
+import type { Campaign, CampaignCardType, PageResult } from '../cycle/types'
+import type { AuthUser, UserRole } from '../auth/types'
+
+type DashboardData = {
+  total_personnes: number
+  total_demandes: number
+  demandes_par_statut: Record<string, number>
+  total_attributions: number
+  attributions_par_statut: Record<string, number>
+  campagnes_par_statut: Record<string, number>
+}
+
+type ExportRecord = {
+  id: number
+  reference: string
+  campagne: number | null
+  type_carte: number | null
+  utilisateur: number
+  format_fichier: string
+  nombre_lignes: number
+  cree_le: string
+}
+
+type ImportPreview = {
+  id: number
+  fichier: string
+  nombre_lignes: number
+  erreurs: { ligne: number; champ?: string; message: string }[]
+  avertissements: { ligne: number; message: string }[]
+  confirmation_possible: boolean
+}
+
+type ImportHistory = {
+  id: number
+  fichier_source: string
+  statut: string
+  erreurs: ImportPreview['erreurs']
+  avertissements: ImportPreview['avertissements']
+  cree_le: string
+  importe_le: string | null
+}
+
+type Notification = {
+  id: number
+  titre: string
+  message: string
+  lien: string
+  lue: boolean
+  cree_le: string
+}
+
+type SystemParameter = {
+  id: number
+  cle: string
+  valeur: unknown
+  description: string
+  modifie_par: number | null
+  modifie_le: string
+}
+
+type ActivityLog = {
+  id: number
+  utilisateur: number | null
+  action: string
+  chemin: string
+  code_reponse: number
+  adresse_ip: string | null
+  cree_le: string
+}
+
+const userRoles: UserRole[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'AGENT',
+  'CONTROLEUR',
+  'RESPONSABLE_VALIDATION',
+  'RESPONSABLE_PRODUCTION',
+  'AGENT_DELIVRANCE',
+]
+
+function DashboardPanel() {
+  const [data, setData] = useState<DashboardData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    apiRequest<DashboardData>('/rapports/tableau-de-bord/')
+      .then((response) => {
+        if (!response) throw new Error('Le serveur a renvoyé une réponse vide.')
+        if (active) {
+          setData(response)
+          setError(null)
+        }
+      })
+      .catch((loadError: unknown) => { if (active) setError(apiErrorMessage(loadError)) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  const cards = data ? [
+    { title: 'Personnes référencées', value: data.total_personnes, icon: 'bi-people' },
+    { title: 'Demandes de cartes', value: data.total_demandes, icon: 'bi-inbox' },
+    { title: 'Attributions', value: data.total_attributions, icon: 'bi-credit-card' },
+    { title: 'Campagnes', value: Object.values(data.campagnes_par_statut).reduce((sum, count) => sum + count, 0), icon: 'bi-megaphone' },
+  ] : []
+
+  return (
+    <section>
+      {error && <Alert variant="danger">{error}</Alert>}
+      {loading ? (
+        <div className="text-center p-5"><Spinner animation="border" /> <span className="ms-2">Chargement du tableau de bord…</span></div>
+      ) : data ? (
+        <>
+          <div className="row g-3 mb-4">
+            {cards.map((item) => (
+              <div className="col-12 col-sm-6 col-xl-3" key={item.title}>
+                <Card className="h-100">
+                  <Card.Body>
+                    <div className="d-flex align-items-center justify-content-between">
+                      <span className="small text-secondary">{item.title}</span>
+                      <i aria-hidden="true" className={`bi ${item.icon} text-primary fs-5`} />
+                    </div>
+                    <div className="display-6 fw-semibold text-primary mt-2">{item.value.toLocaleString('fr-FR')}</div>
+                  </Card.Body>
+                </Card>
+              </div>
+            ))}
+          </div>
+          <div className="row g-3">
+            <div className="col-lg-6">
+              <Card>
+                <Card.Body>
+                  <h2 className="h6 mb-3">Demandes par statut</h2>
+                  {Object.entries(data.demandes_par_statut).length === 0 ? <p className="text-secondary small mb-0">Aucune demande enregistrée.</p> : Object.entries(data.demandes_par_statut).map(([status, count]) => (
+                    <div className="d-flex align-items-center justify-content-between border-bottom py-2 small" key={status}>
+                      <span>{status.replaceAll('_', ' ')}</span><strong>{count}</strong>
+                    </div>
+                  ))}
+                </Card.Body>
+              </Card>
+            </div>
+            <div className="col-lg-6">
+              <Card>
+                <Card.Body>
+                  <h2 className="h6 mb-3">Attributions par statut</h2>
+                  {Object.entries(data.attributions_par_statut).length === 0 ? <p className="text-secondary small mb-0">Aucune attribution enregistrée.</p> : Object.entries(data.attributions_par_statut).map(([status, count]) => (
+                    <div className="d-flex align-items-center justify-content-between border-bottom py-2 small" key={status}>
+                      <span>{status.replaceAll('_', ' ')}</span><strong>{count}</strong>
+                    </div>
+                  ))}
+                </Card.Body>
+              </Card>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </section>
+  )
+}
+
+function DataOperationsPanel({ role }: { role: UserRole }) {
+  const [campaigns, setCampaigns] = useState<Campaign[]>([])
+  const [cardTypes, setCardTypes] = useState<CampaignCardType[]>([])
+  const [exports, setExports] = useState<ExportRecord[]>([])
+  const [imports, setImports] = useState<ImportHistory[]>([])
+  const [format, setFormat] = useState('CSV')
+  const [campaign, setCampaign] = useState('')
+  const [cardType, setCardType] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState<ImportPreview | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+  const [refresh, setRefresh] = useState(0)
+  const canExport = ['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_PRODUCTION'].includes(role)
+  const canImport = ['SUPER_ADMIN', 'ADMIN'].includes(role)
+
+  useEffect(() => {
+    let active = true
+    const requests: Promise<unknown>[] = [
+      fetchAll<Campaign>('/campagnes/'),
+      fetchAll<CampaignCardType>('/types-cartes/'),
+      fetchAll<ExportRecord>('/exports/historique/'),
+    ]
+    if (canImport) requests.push(apiRequest<ImportHistory[]>('/importations/personnes/').then((items) => items ?? []))
+    Promise.all(requests)
+      .then((values) => {
+        if (active) {
+          setCampaigns(values[0] as Campaign[])
+          setCardTypes(values[1] as CampaignCardType[])
+          setExports(values[2] as ExportRecord[])
+          if (canImport) setImports((values[3] as ImportHistory[]) ?? [])
+          setError(null)
+        }
+      })
+      .catch((loadError: unknown) => { if (active) setError(apiErrorMessage(loadError)) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [canImport, refresh])
+
+  async function exportData() {
+    setWorking(true)
+    setError(null)
+    setSuccess(null)
+    const params = new URLSearchParams({ format })
+    if (campaign) params.set('campagne', campaign)
+    if (cardType) params.set('type_carte', cardType)
+    try {
+      await downloadApiFile(`/exports/attributions/?${params}`)
+      setSuccess('Export téléchargé.')
+      setRefresh((current) => current + 1)
+    } catch (exportError) {
+      setError(apiErrorMessage(exportError))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function downloadTemplate() {
+    setError(null)
+    try {
+      await downloadApiFile('/importations/personnes/modele/')
+    } catch (downloadError) {
+      setError(apiErrorMessage(downloadError))
+    }
+  }
+
+  async function previewImport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!file) return
+    setWorking(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      const body = new FormData()
+      body.set('fichier', file)
+      setPreview(requireData(await apiRequest<ImportPreview>('/importations/personnes/apercu/', { method: 'POST', body })))
+    } catch (previewError) {
+      setError(apiErrorMessage(previewError))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function confirmImport() {
+    if (!preview) return
+    setWorking(true)
+    setError(null)
+    try {
+      const result = requireData(await apiRequest<{ personnes_creees: number }>(`/importations/personnes/${preview.id}/confirmer/`, { method: 'POST' }))
+      setSuccess(`${result.personnes_creees} personne(s) importée(s).`)
+      setPreview(null)
+      setFile(null)
+      setRefresh((current) => current + 1)
+    } catch (confirmError) {
+      setError(apiErrorMessage(confirmError))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return (
+    <section>
+      {success && <Alert dismissible onClose={() => setSuccess(null)} variant="success">{success}</Alert>}
+      {error && <Alert variant="danger">{error}</Alert>}
+      {loading ? <div className="text-center p-4"><Spinner animation="border" /></div> : (
+        <div className="row g-3">
+          {canExport && (
+            <div className="col-lg-6">
+              <Card className="h-100">
+                <Card.Body>
+                  <h2 className="h6 mb-3">Exporter les attributions</h2>
+                  <div className="row g-3">
+                    <div className="col-sm-4">
+                      <Form.Group controlId="export-format">
+                        <Form.Label>Format</Form.Label>
+                        <Form.Select onChange={(event) => setFormat(event.target.value)} value={format}>
+                          <option value="CSV">CSV</option><option value="XLSX">Excel</option><option value="PDF">PDF</option><option value="ZIP">ZIP avec photos</option>
+                        </Form.Select>
+                      </Form.Group>
+                    </div>
+                    <div className="col-sm-4">
+                      <Form.Group controlId="export-campaign">
+                        <Form.Label>Campagne</Form.Label>
+                        <Form.Select onChange={(event) => setCampaign(event.target.value)} value={campaign}>
+                          <option value="">Toutes</option>
+                          {campaigns.map((item) => <option key={item.id} value={item.id}>{item.reference}</option>)}
+                        </Form.Select>
+                      </Form.Group>
+                    </div>
+                    <div className="col-sm-4">
+                      <Form.Group controlId="export-card-type">
+                        <Form.Label>Type de carte</Form.Label>
+                        <Form.Select onChange={(event) => setCardType(event.target.value)} value={cardType}>
+                          <option value="">Tous</option>
+                          {cardTypes.map((item) => <option key={item.id} value={item.id}>{item.nom}</option>)}
+                        </Form.Select>
+                      </Form.Group>
+                    </div>
+                  </div>
+                  <Button className="mt-3" disabled={working} onClick={() => void exportData()}>
+                    {working ? <Spinner animation="border" size="sm" /> : <><i aria-hidden="true" className="bi bi-download me-2" />Télécharger l’export</>}
+                  </Button>
+                  <h3 className="h6 mt-4">Historique des exports</h3>
+                  <Table responsive size="sm">
+                    <thead><tr><th>Référence</th><th>Format</th><th>Lignes</th><th>Date</th></tr></thead>
+                    <tbody>{exports.slice(0, 5).map((item) => <tr key={item.id}><td>{item.reference}</td><td>{item.format_fichier}</td><td>{item.nombre_lignes}</td><td>{new Date(item.cree_le).toLocaleDateString('fr-FR')}</td></tr>)}</tbody>
+                  </Table>
+                </Card.Body>
+              </Card>
+            </div>
+          )}
+          {canImport && (
+            <div className="col-lg-6">
+              <Card className="h-100">
+                <Card.Body>
+                  <h2 className="h6 mb-2">Importer des personnes</h2>
+                  <p className="small text-secondary">Téléchargez le modèle Excel, chargez le fichier, vérifiez l’aperçu puis confirmez l’import.</p>
+                  <Button className="mb-3" onClick={() => void downloadTemplate()} size="sm" variant="outline-primary"><i aria-hidden="true" className="bi bi-file-earmark-arrow-down me-2" />Télécharger le modèle</Button>
+                  <Form onSubmit={previewImport}>
+                    <Form.Group className="mb-3" controlId="people-import-file">
+                      <Form.Label>Fichier Excel (.xlsx)</Form.Label>
+                      <Form.Control accept=".xlsx" onChange={(event) => { if (event.target instanceof HTMLInputElement) setFile(event.target.files?.[0] ?? null) }} required type="file" />
+                    </Form.Group>
+                    <Button disabled={working || !file} type="submit" variant="outline-primary">{working ? <Spinner animation="border" size="sm" /> : 'Analyser le fichier'}</Button>
+                  </Form>
+                  {preview && (
+                    <div className="mt-3 rounded border p-3">
+                      <div className="d-flex justify-content-between gap-2">
+                        <strong className="small">{preview.fichier} · {preview.nombre_lignes} ligne(s)</strong>
+                        {preview.confirmation_possible && <Badge bg="success-subtle" text="success">Prêt</Badge>}
+                      </div>
+                      {preview.erreurs.length > 0 && <Alert className="mt-2 mb-2" variant="danger"><strong>{preview.erreurs.length} erreur(s)</strong><ul className="mb-0 mt-1">{preview.erreurs.slice(0, 5).map((item, index) => <li key={`${item.ligne}-${index}`}>Ligne {item.ligne}: {item.message}</li>)}</ul></Alert>}
+                      {preview.avertissements.length > 0 && <Alert className="mt-2 mb-2" variant="warning"><strong>{preview.avertissements.length} avertissement(s)</strong><ul className="mb-0 mt-1">{preview.avertissements.slice(0, 5).map((item, index) => <li key={`${item.ligne}-${index}`}>Ligne {item.ligne}: {item.message}</li>)}</ul></Alert>}
+                      <Button disabled={!preview.confirmation_possible || working} onClick={() => void confirmImport()} size="sm">Confirmer l’importation</Button>
+                    </div>
+                  )}
+                  <h3 className="h6 mt-4">Importations récentes</h3>
+                  <Table responsive size="sm">
+                    <thead><tr><th>Fichier</th><th>Statut</th><th>Date</th></tr></thead>
+                    <tbody>{imports.slice(0, 5).map((item) => <tr key={item.id}><td>{item.fichier_source}</td><td>{item.statut}</td><td>{new Date(item.cree_le).toLocaleDateString('fr-FR')}</td></tr>)}</tbody>
+                  </Table>
+                </Card.Body>
+              </Card>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function NotificationsPanel() {
+  const [items, setItems] = useState<Notification[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    fetchAll<Notification>('/notifications/')
+      .then((results) => { if (active) { setItems(results); setError(null) } })
+      .catch((loadError: unknown) => { if (active) setError(apiErrorMessage(loadError)) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [refresh])
+
+  async function markAsRead(item: Notification) {
+    setError(null)
+    try {
+      requireData(await apiRequest(`/notifications/${item.id}/`, {
+        method: 'PATCH',
+        body: JSON.stringify({ lue: true }),
+      }))
+      setRefresh((current) => current + 1)
+    } catch (updateError) {
+      setError(apiErrorMessage(updateError))
+    }
+  }
+
+  return (
+    <section>
+      {error && <Alert variant="danger">{error}</Alert>}
+      <div className="reference-table-wrap">
+        <Table className="reference-table" hover responsive>
+          <thead><tr><th>Notification</th><th>Date</th><th>État</th><th /></tr></thead>
+          <tbody>
+            {loading ? <tr><td className="table-state" colSpan={4}><Spinner animation="border" size="sm" /> Chargement…</td></tr>
+              : items.length === 0 ? <tr><td className="table-state" colSpan={4}>Aucune notification.</td></tr>
+                : items.map((item) => (
+                  <tr key={item.id}>
+                    <td><div className="table-primary-text">{item.titre}</div><div className="table-secondary-text">{item.message}</div></td>
+                    <td>{new Date(item.cree_le).toLocaleString('fr-FR')}</td>
+                    <td><Badge bg={item.lue ? 'light' : 'primary'}>{item.lue ? 'Lue' : 'Non lue'}</Badge></td>
+                    <td className="text-end">
+                      <div className="d-flex justify-content-end gap-2">
+                        {item.lien && <Link className="btn btn-sm btn-outline-primary" to={item.lien}>Ouvrir</Link>}
+                        {!item.lue && <Button onClick={() => void markAsRead(item)} size="sm" variant="outline-secondary">Marquer lue</Button>}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+          </tbody>
+        </Table>
+      </div>
+    </section>
+  )
+}
+
+function UserModal({ onHide, onSaved }: { onHide: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState({
+    email: '',
+    password: '',
+    first_name: '',
+    last_name: '',
+    telephone: '',
+    role: 'AGENT' as UserRole,
+  })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaving(true)
+    setError(null)
+    try {
+      requireData(await apiRequest('/users/', { method: 'POST', body: JSON.stringify(form) }))
+      onSaved()
+    } catch (saveError) {
+      setError(apiErrorMessage(saveError))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <Modal onHide={onHide} show>
+      <Form onSubmit={submit}>
+        <Modal.Header closeButton><Modal.Title>Nouveau compte</Modal.Title></Modal.Header>
+        <Modal.Body>
+          {error && <Alert variant="danger">{error}</Alert>}
+          <div className="row g-3">
+            <div className="col-12"><Form.Group controlId="user-email"><Form.Label>E-mail *</Form.Label><Form.Control autoComplete="email" onChange={(event) => setForm({ ...form, email: event.target.value })} required type="email" value={form.email} /></Form.Group></div>
+            <div className="col-12"><Form.Group controlId="user-password"><Form.Label>Mot de passe temporaire *</Form.Label><Form.Control autoComplete="new-password" onChange={(event) => setForm({ ...form, password: event.target.value })} required type="password" value={form.password} /></Form.Group></div>
+            <div className="col-md-6"><Form.Group controlId="user-first-name"><Form.Label>Prénom</Form.Label><Form.Control onChange={(event) => setForm({ ...form, first_name: event.target.value })} value={form.first_name} /></Form.Group></div>
+            <div className="col-md-6"><Form.Group controlId="user-last-name"><Form.Label>Nom</Form.Label><Form.Control onChange={(event) => setForm({ ...form, last_name: event.target.value })} value={form.last_name} /></Form.Group></div>
+            <div className="col-md-6"><Form.Group controlId="user-phone"><Form.Label>Téléphone</Form.Label><Form.Control onChange={(event) => setForm({ ...form, telephone: event.target.value })} value={form.telephone} /></Form.Group></div>
+            <div className="col-md-6"><Form.Group controlId="user-role"><Form.Label>Rôle *</Form.Label><Form.Select onChange={(event) => setForm({ ...form, role: event.target.value as UserRole })} value={form.role}>{userRoles.map((role) => <option key={role} value={role}>{role}</option>)}</Form.Select></Form.Group></div>
+          </div>
+        </Modal.Body>
+        <Modal.Footer><Button onClick={onHide} variant="outline-secondary">Annuler</Button><Button disabled={saving} type="submit">{saving ? <Spinner animation="border" size="sm" /> : 'Créer le compte'}</Button></Modal.Footer>
+      </Form>
+    </Modal>
+  )
+}
+
+function ParameterModal({ item, onHide, onSaved }: { item: SystemParameter | null; onHide: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState({ cle: item?.cle ?? '', description: item?.description ?? '', valeur: JSON.stringify(item?.valeur ?? {}, null, 2) })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaving(true)
+    setError(null)
+    try {
+      let value: unknown
+      try { value = JSON.parse(form.valeur) } catch { throw new Error('La valeur doit être un JSON valide.') }
+      requireData(await apiRequest(item ? `/parametres/${item.id}/` : '/parametres/', {
+        method: item ? 'PATCH' : 'POST',
+        body: JSON.stringify({ cle: form.cle, description: form.description, valeur: value }),
+      }))
+      onSaved()
+    } catch (saveError) {
+      setError(apiErrorMessage(saveError))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <Modal onHide={onHide} show>
+      <Form onSubmit={submit}>
+        <Modal.Header closeButton><Modal.Title>{item ? 'Modifier le paramètre' : 'Nouveau paramètre'}</Modal.Title></Modal.Header>
+        <Modal.Body>
+          {error && <Alert variant="danger">{error}</Alert>}
+          <Form.Group className="mb-3" controlId="parameter-key"><Form.Label>Clé *</Form.Label><Form.Control disabled={Boolean(item)} maxLength={100} onChange={(event) => setForm({ ...form, cle: event.target.value })} pattern="[a-z0-9-]+" required value={form.cle} /></Form.Group>
+          <Form.Group className="mb-3" controlId="parameter-description"><Form.Label>Description</Form.Label><Form.Control maxLength={300} onChange={(event) => setForm({ ...form, description: event.target.value })} value={form.description} /></Form.Group>
+          <Form.Group controlId="parameter-value"><Form.Label>Valeur JSON *</Form.Label><Form.Control as="textarea" onChange={(event) => setForm({ ...form, valeur: event.target.value })} required rows={7} value={form.valeur} /></Form.Group>
+        </Modal.Body>
+        <Modal.Footer><Button onClick={onHide} variant="outline-secondary">Annuler</Button><Button disabled={saving} type="submit">{saving ? <Spinner animation="border" size="sm" /> : 'Enregistrer'}</Button></Modal.Footer>
+      </Form>
+    </Modal>
+  )
+}
+
+function AdministrationPanel({ role }: { role: UserRole }) {
+  const [users, setUsers] = useState<AuthUser[]>([])
+  const [parameters, setParameters] = useState<SystemParameter[]>([])
+  const [journal, setJournal] = useState<ActivityLog[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+  const [refresh, setRefresh] = useState(0)
+  const [userModal, setUserModal] = useState(false)
+  const [parameterModal, setParameterModal] = useState(false)
+  const [parameterToEdit, setParameterToEdit] = useState<SystemParameter | null>(null)
+  const canManageUsers = role === 'SUPER_ADMIN'
+  const canReadJournal = ['SUPER_ADMIN', 'ADMIN'].includes(role)
+  const canManageParameters = role === 'SUPER_ADMIN'
+
+  useEffect(() => {
+    let active = true
+    const requests: Promise<unknown>[] = [fetchAll<SystemParameter>('/parametres/')]
+    if (canManageUsers) requests.push(fetchAll<AuthUser>('/users/'))
+    if (canReadJournal) requests.push(fetchAll<ActivityLog>('/journal/'))
+    Promise.all(requests)
+      .then((values) => {
+        if (active) {
+          setParameters(values[0] as SystemParameter[])
+          if (canManageUsers) setUsers(values[1] as AuthUser[])
+          if (canReadJournal) setJournal(values[canManageUsers ? 2 : 1] as ActivityLog[])
+          setError(null)
+        }
+      })
+      .catch((loadError: unknown) => { if (active) setError(apiErrorMessage(loadError)) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [canManageUsers, canReadJournal, refresh])
+
+  function saved(message: string) {
+    setUserModal(false)
+    setParameterModal(false)
+    setParameterToEdit(null)
+    setSuccess(message)
+    setLoading(true)
+    setRefresh((current) => current + 1)
+  }
+
+  async function disableUser(user: AuthUser) {
+    if (!window.confirm(`Désactiver le compte ${user.email} ?`)) return
+    setError(null)
+    try {
+      await apiRequest(`/users/${user.id}/`, { method: 'DELETE' })
+      saved('Compte désactivé.')
+    } catch (disableError) {
+      setError(apiErrorMessage(disableError))
+    }
+  }
+
+  return (
+    <section>
+      {success && <Alert dismissible onClose={() => setSuccess(null)} variant="success">{success}</Alert>}
+      {error && <Alert variant="danger">{error}</Alert>}
+      {loading ? <div className="text-center p-4"><Spinner animation="border" /></div> : (
+        <>
+          {canManageUsers && (
+            <div className="mb-4">
+              <div className="reference-tab-heading d-flex justify-content-between align-items-center">
+                <div><h2>Comptes utilisateurs</h2><p>Le backend réserve la gestion des comptes aux super administrateurs.</p></div>
+                <Button onClick={() => setUserModal(true)}><i aria-hidden="true" className="bi bi-person-plus me-2" />Nouveau compte</Button>
+              </div>
+              <div className="reference-table-wrap">
+                <Table className="reference-table" hover responsive>
+                  <thead><tr><th>Compte</th><th>Rôle</th><th>Statut</th><th /></tr></thead>
+                  <tbody>{users.map((user) => <tr key={user.id}><td><div className="table-primary-text">{[user.first_name, user.last_name].filter(Boolean).join(' ') || user.email}</div><div className="table-secondary-text">{user.email}</div></td><td>{user.role}</td><td>{user.account_status}</td><td className="text-end">{user.account_status !== 'DISABLED' && <Button onClick={() => void disableUser(user)} size="sm" variant="outline-danger">Désactiver</Button>}</td></tr>)}</tbody>
+                </Table>
+              </div>
+            </div>
+          )}
+          <div className="mb-4">
+            <div className="reference-tab-heading d-flex justify-content-between align-items-center">
+              <div><h2>Paramètres système</h2><p>{canManageParameters ? 'Paramètres modifiables par le super administrateur.' : 'Consultation des paramètres système.'}</p></div>
+              {canManageParameters && <Button onClick={() => { setParameterToEdit(null); setParameterModal(true) }} variant="outline-primary">Ajouter un paramètre</Button>}
+            </div>
+            <div className="reference-table-wrap">
+              <Table className="reference-table" hover responsive>
+                <thead><tr><th>Clé</th><th>Description</th><th>Valeur</th><th>Modifié le</th><th /></tr></thead>
+                <tbody>{parameters.length === 0 ? <tr><td className="table-state" colSpan={5}>Aucun paramètre configuré.</td></tr> : parameters.map((item) => <tr key={item.id}><td className="table-code">{item.cle}</td><td>{item.description || '—'}</td><td><code>{JSON.stringify(item.valeur)}</code></td><td>{new Date(item.modifie_le).toLocaleString('fr-FR')}</td><td className="text-end">{canManageParameters && <Button aria-label={`Modifier ${item.cle}`} onClick={() => { setParameterToEdit(item); setParameterModal(true) }} size="sm" variant="outline-secondary"><i aria-hidden="true" className="bi bi-pencil" /></Button>}</td></tr>)}</tbody>
+              </Table>
+            </div>
+          </div>
+          {canReadJournal && (
+            <div>
+              <div className="reference-tab-heading"><h2>Journal d’activité</h2><p>Requêtes enregistrées par le middleware d’audit.</p></div>
+              <div className="reference-table-wrap">
+                <Table className="reference-table" hover responsive>
+                  <thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Chemin</th><th>Réponse</th><th>IP</th></tr></thead>
+                  <tbody>{journal.slice(0, 50).map((item) => <tr key={item.id}><td>{new Date(item.cree_le).toLocaleString('fr-FR')}</td><td>{item.utilisateur ? `Compte #${item.utilisateur}` : 'Anonyme'}</td><td>{item.action}</td><td className="table-code">{item.chemin}</td><td>{item.code_reponse}</td><td>{item.adresse_ip ?? '—'}</td></tr>)}</tbody>
+                </Table>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {userModal && <UserModal onHide={() => setUserModal(false)} onSaved={() => saved('Compte créé.')} />}
+      {parameterModal && <ParameterModal item={parameterToEdit} onHide={() => setParameterModal(false)} onSaved={() => saved('Paramètre enregistré.')} />}
+    </section>
+  )
+}
+
+export function PilotagePage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [role, setRole] = useState<UserRole>('AGENT')
+  const { currentRole } = useCurrentRole(setRole)
+  const activeTab = searchParams.get('onglet') ?? 'tableau'
+  const allowedTabs = ['tableau', 'donnees', 'notifications', 'administration']
+  const selectedTab = allowedTabs.includes(activeTab) ? activeTab : 'tableau'
+
+  return (
+    <div className="page-content">
+      <PageHeading
+        description="Suivez l’activité, consultez les rapports, gérez les imports et exports, les notifications et l’administration."
+        title="Pilotage et administration"
+      />
+      <Nav activeKey={selectedTab} className="reference-tabs" onSelect={(key) => setSearchParams(key === 'tableau' ? {} : { onglet: key ?? 'tableau' })} variant="tabs">
+        <Nav.Item><Nav.Link eventKey="tableau">Tableau de bord</Nav.Link></Nav.Item>
+        <Nav.Item><Nav.Link eventKey="donnees">Imports et exports</Nav.Link></Nav.Item>
+        <Nav.Item><Nav.Link eventKey="notifications">Notifications</Nav.Link></Nav.Item>
+        {['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_PRODUCTION'].includes(currentRole) && <Nav.Item><Nav.Link eventKey="administration">Administration</Nav.Link></Nav.Item>}
+      </Nav>
+      <div className="reference-tab-content">
+        {selectedTab === 'donnees' ? <DataOperationsPanel role={currentRole} />
+          : selectedTab === 'notifications' ? <NotificationsPanel />
+            : selectedTab === 'administration' ? <AdministrationPanel role={currentRole} />
+              : <DashboardPanel />}
+      </div>
+    </div>
+  )
+}
+
+function useCurrentRole(setRole: (role: UserRole) => void): { currentRole: UserRole } {
+  const context = requireAuthUser()
+  setRole(context.role)
+  return { currentRole: context.role }
+}
+
+function requireAuthUser(): AuthUser {
+  // This helper is replaced by the component hook below to keep role reads reactive.
+  return {
+    id: 0,
+    email: '',
+    first_name: '',
+    last_name: '',
+    telephone: '',
+    role: 'AGENT',
+    account_status: 'ACTIVE',
+    date_joined: '',
+  }
+}

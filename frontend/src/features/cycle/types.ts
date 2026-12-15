@@ -1,0 +1,119 @@
+import type { CardType } from '../referentiels/types'
+
+export type PageResult<T> = {
+  count: number
+  next: string | null
+  previous: string | null
+  results: T[]
+}
+
+export type CampaignStatus =
+  | 'BROUILLON'
+  | 'PLANIFIEE'
+  | 'ACTIVE'
+  | 'SUSPENDUE'
+  | 'CLOTUREE'
+  | 'ANNULEE'
+
+export type CampaignAssignment = {
+  id: number
+  campagne: number
+  agent: number
+  cree_le: string
+}
+
+export type Campaign = {
+  id: number
+  reference: string
+  nom: string
+  description: string
+  type_carte: number
+  date_debut: string
+  date_fin: string
+  statut: CampaignStatus
+  affectations: CampaignAssignment[]
+  cree_le: string
+  modifie_le: string
+}
+
+export type SyncOperation = {
+  id: number
+  identifiant_operation: string
+  campagne: number
+  type_operation: 'PERSONNE' | 'DEMANDE'
+  donnees: Record<string, unknown>
+  statut: 'RECUE' | 'TRAITEE' | 'CONFLIT' | 'ECHEC'
+  resultat_serveur: Record<string, unknown>
+  erreur: string
+  recue_le: string
+  traitee_le: string | null
+}
+
+export type CardRequestStatus =
+  | 'BROUILLON'
+  | 'SOUMISE'
+  | 'EN_ATTENTE_CONTROLE'
+  | 'A_CORRIGER'
+  | 'CONTROLEE'
+  | 'EN_ATTENTE_VALIDATION'
+  | 'VALIDEE'
+  | 'REFUSEE'
+  | 'ANNULEE'
+  | 'CONVERTIE'
+
+export type CardRequest = {
+  id: number
+  reference: string
+  personne: number
+  type_carte: number
+  campagne: number | null
+  origine: string
+  motif: string
+  agent_responsable: number
+  informations_specifiques: Record<string, unknown>
+  statut: CardRequestStatus
+  motif_refus: string
+  date_demande: string
+  documents: RequestDocument[]
+  cree_le: string
+  modifie_le: string
+}
+
+export type RequestDocument = {
+  id: number
+  demande: number
+  fichier: string
+  libelle: string
+  ajoute_le: string
+}
+
+export type PersonOption = {
+  id: number
+  identifiant_interne: string
+  nom: string
+  prenoms: string
+}
+
+export type CampaignCardType = Pick<CardType, 'id' | 'nom' | 'code' | 'champs' | 'actif'>
+
+export const campaignStatusLabels: Record<CampaignStatus, string> = {
+  BROUILLON: 'Brouillon',
+  PLANIFIEE: 'Planifiée',
+  ACTIVE: 'Active',
+  SUSPENDUE: 'Suspendue',
+  CLOTUREE: 'Clôturée',
+  ANNULEE: 'Annulée',
+}
+
+export const requestStatusLabels: Record<CardRequestStatus, string> = {
+  BROUILLON: 'Brouillon',
+  SOUMISE: 'Soumise',
+  EN_ATTENTE_CONTROLE: 'En attente de contrôle',
+  A_CORRIGER: 'À corriger',
+  CONTROLEE: 'Contrôlée',
+  EN_ATTENTE_VALIDATION: 'En attente de validation',
+  VALIDEE: 'Validée',
+  REFUSEE: 'Refusée',
+  ANNULEE: 'Annulée',
+  CONVERTIE: 'Convertie',
+}

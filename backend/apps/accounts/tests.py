@@ -45,6 +45,36 @@ class AccountApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
+    def test_logout_blacklists_refresh_token(self):
+        login = self.client.post(
+            reverse("auth-login"),
+            {"email": self.agent.email, "password": "MotDePasseTresSolide!2026"},
+            format="json",
+        )
+
+        response = self.client.post(
+            reverse("auth-logout"),
+            {"refresh": login.data["refresh"]},
+            format="json",
+        )
+        refresh = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": login.data["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(refresh.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_logout_rejects_invalid_refresh_token(self):
+        response = self.client.post(
+            reverse("auth-logout"),
+            {"refresh": "jeton-invalide"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_agent_cannot_create_user(self):
         self.authenticate(self.agent)
 

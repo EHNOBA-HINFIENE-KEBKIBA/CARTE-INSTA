@@ -1,32 +1,37 @@
-# React + TypeScript + Vite
+# APP DE CARTE INSTA — Frontend Web
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Application d’administration de l’INSTA construite avec React, TypeScript, Vite et Bootstrap 5.
 
-Currently, two official plugins are available:
+## Démarrage
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+cp .env.example .env.local
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Le serveur Vite relaie `/api` et `/media` vers `http://127.0.0.1:8000` par défaut. Démarrer le backend Django séparément. Pour une autre adresse backend, modifier `VITE_BACKEND_ORIGIN` dans `.env.local`.
+
+## Commandes
+
+```bash
+npm run dev      # serveur de développement
+npm run lint     # analyse statique
+npm run build    # vérification TypeScript et build de production
+npm run preview  # prévisualisation du build
+```
+
+## Socle technique
+
+- **React Bootstrap** pour les composants d’interface et **Bootstrap Icons** pour les icônes.
+- **React Router** pour les routes de l’application.
+- `src/shared/api/client.ts` centralise les requêtes vers l’API, les en-têtes JSON, les réponses vides et les erreurs HTTP.
+- La session utilise les routes `/auth/login/`, `/auth/me/`, `/auth/refresh/` et `/auth/logout/`; les jetons sont conservés dans `sessionStorage`, renouvelés à la demande et révoqués côté serveur à la déconnexion.
+- L’API reste la source de vérité pour les autorisations; masquer un lien dans l’interface ne remplace jamais le contrôle backend.
+- Les fonctionnalités se développent sous `src/features/<module>/`; les composants et utilitaires partagés se trouvent sous `src/shared/`.
+
+## Module Référentiels
+
+Le menu donne accès aux fiches personnes, aux structures et à leurs appartenances/mandats, ainsi qu’aux types de cartes et à leurs champs dynamiques. La recherche et la pagination s’appuient sur les API Django; les droits affichés dans le menu dépendent du rôle connecté et les autorisations restent contrôlées par l’API.
+
+Le contrat OpenAPI du backend est exposé à `/api/schema/` et sa documentation à `/api/docs/`.

@@ -1,6 +1,8 @@
 from django.contrib.auth import password_validation
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import User
 
@@ -19,6 +21,18 @@ class AccountTokenSerializer(TokenObtainPairSerializer):
             raise serializers.ValidationError("Ce compte n'est pas actif.")
         data["user"] = UserSerializer(self.user).data
         return data
+
+
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField(write_only=True)
+
+    def validate_refresh(self, value):
+        try:
+            return RefreshToken(value)
+        except TokenError as erreur:
+            raise serializers.ValidationError(
+                "Le jeton de renouvellement est invalide ou expiré."
+            ) from erreur
 
 
 class UserSerializer(serializers.ModelSerializer):

@@ -7,88 +7,181 @@ import {
   Navbar,
   Offcanvas,
 } from 'react-bootstrap'
-import { Link, NavLink, Route, Routes } from 'react-router-dom'
+import {
+  Link,
+  NavLink,
+  Outlet,
+  Route,
+  Routes,
+} from 'react-router-dom'
+import { LoginPage } from './features/auth/LoginPage'
+import { RequireAuth } from './features/auth/RequireAuth'
+import { useAuth } from './features/auth/useAuth'
+import { roleLabels, type UserRole } from './features/auth/types'
+import { PersonnesPage } from './features/referentiels/PersonnesPage'
+import { StructuresPage } from './features/referentiels/StructuresPage'
+import { TypesCartesPage } from './features/referentiels/TypesCartesPage'
 import './App.css'
 
-const navigationSections = [
+type NavigationItem = {
+  label: string
+  icon: string
+  active?: boolean
+  to?: string
+  roles: UserRole[]
+}
+
+const allRoles: UserRole[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'AGENT',
+  'CONTROLEUR',
+  'RESPONSABLE_VALIDATION',
+  'RESPONSABLE_PRODUCTION',
+  'AGENT_DELIVRANCE',
+]
+
+const administrationRoles: UserRole[] = ['SUPER_ADMIN', 'ADMIN']
+const validationRoles: UserRole[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'CONTROLEUR',
+  'RESPONSABLE_VALIDATION',
+]
+
+const navigationSections: { title: string; items: NavigationItem[] }[] = [
   {
     title: 'GESTION',
     items: [
-      { label: 'Tableau de bord', icon: 'bi-grid-1x2-fill', active: true },
-      { label: 'Personnes', icon: 'bi-people' },
-      { label: 'Structures', icon: 'bi-diagram-3' },
-      { label: 'Types de cartes', icon: 'bi-credit-card-2-front' },
+      {
+        label: 'Tableau de bord',
+        icon: 'bi-grid-1x2-fill',
+        active: true,
+        to: '/',
+        roles: allRoles,
+      },
+      { label: 'Personnes', icon: 'bi-people', to: '/personnes', roles: allRoles },
+      {
+        label: 'Structures',
+        icon: 'bi-diagram-3',
+        to: '/structures',
+        roles: ['SUPER_ADMIN', 'ADMIN', 'AGENT', 'CONTROLEUR'],
+      },
+      {
+        label: 'Types de cartes',
+        icon: 'bi-credit-card-2-front',
+        to: '/types-cartes',
+        roles: administrationRoles,
+      },
     ],
   },
   {
     title: 'OPÉRATIONS',
     items: [
-      { label: 'Campagnes', icon: 'bi-megaphone' },
-      { label: 'Demandes', icon: 'bi-inbox' },
-      { label: 'Validation', icon: 'bi-clipboard-check' },
-      { label: 'Production', icon: 'bi-printer' },
-      { label: 'Délivrance', icon: 'bi-box-arrow-up-right' },
+      {
+        label: 'Campagnes',
+        icon: 'bi-megaphone',
+        roles: ['SUPER_ADMIN', 'ADMIN', 'AGENT', 'CONTROLEUR', 'RESPONSABLE_VALIDATION'],
+      },
+      {
+        label: 'Demandes',
+        icon: 'bi-inbox',
+        roles: ['SUPER_ADMIN', 'ADMIN', 'AGENT', 'CONTROLEUR', 'RESPONSABLE_VALIDATION'],
+      },
+      { label: 'Validation', icon: 'bi-clipboard-check', roles: validationRoles },
+      {
+        label: 'Production',
+        icon: 'bi-printer',
+        roles: ['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_PRODUCTION'],
+      },
+      {
+        label: 'Délivrance',
+        icon: 'bi-box-arrow-up-right',
+        roles: ['SUPER_ADMIN', 'ADMIN', 'AGENT_DELIVRANCE'],
+      },
     ],
   },
   {
     title: 'ADMINISTRATION',
     items: [
-      { label: 'Rapports et exports', icon: 'bi-bar-chart' },
-      { label: 'Paramètres', icon: 'bi-gear' },
+      {
+        label: 'Rapports et exports',
+        icon: 'bi-bar-chart',
+        roles: ['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_PRODUCTION'],
+      },
+      { label: 'Paramètres', icon: 'bi-gear', roles: administrationRoles },
     ],
   },
 ]
 
-function NavigationContent({ onNavigate }: { onNavigate?: () => void }) {
+function NavigationContent({
+  role,
+  onNavigate,
+}: {
+  role: UserRole
+  onNavigate?: () => void
+}) {
   return (
     <Nav className="flex-column app-navigation">
-      {navigationSections.map((section) => (
-        <div className="navigation-section" key={section.title}>
-          <div className="navigation-heading">{section.title}</div>
-          {section.items.map((item) =>
-            item.active ? (
-              <Nav.Link
-                as={NavLink}
-                className="navigation-link"
-                end
-                key={item.label}
-                onClick={onNavigate}
-                to="/"
-              >
-                <i aria-hidden="true" className={`bi ${item.icon}`} />
-                <span>{item.label}</span>
-              </Nav.Link>
-            ) : (
-              <Nav.Link
-                aria-disabled="true"
-                className="navigation-link navigation-link-disabled"
-                key={item.label}
-                tabIndex={-1}
-              >
-                <i aria-hidden="true" className={`bi ${item.icon}`} />
-                <span>{item.label}</span>
-                <Badge bg="light" className="navigation-badge" text="secondary">
-                  À venir
-                </Badge>
-              </Nav.Link>
-            ),
-          )}
-        </div>
-      ))}
+      {navigationSections.map((section) => {
+        const visibleItems = section.items.filter((item) => item.roles.includes(role))
+        if (visibleItems.length === 0) {
+          return null
+        }
+
+        return (
+          <div className="navigation-section" key={section.title}>
+            <div className="navigation-heading">{section.title}</div>
+            {visibleItems.map((item) =>
+              item.to ? (
+                <Nav.Link
+                  as={NavLink}
+                  className="navigation-link"
+                  end={item.active}
+                  key={item.label}
+                  onClick={onNavigate}
+                  to={item.to}
+                >
+                  <i aria-hidden="true" className={`bi ${item.icon}`} />
+                  <span>{item.label}</span>
+                </Nav.Link>
+              ) : (
+                <Nav.Link
+                  aria-disabled="true"
+                  className="navigation-link navigation-link-disabled"
+                  key={item.label}
+                  tabIndex={-1}
+                >
+                  <i aria-hidden="true" className={`bi ${item.icon}`} />
+                  <span>{item.label}</span>
+                  <Badge bg="light" className="navigation-badge" text="secondary">
+                    À venir
+                  </Badge>
+                </Nav.Link>
+              ),
+            )}
+          </div>
+        )
+      })}
     </Nav>
   )
 }
 
 function DashboardPage() {
+  const { user } = useAuth()
+  const firstName = user?.first_name.trim()
+
   return (
     <div className="page-content">
       <div className="page-heading">
         <div>
           <div className="eyebrow">ESPACE D’ADMINISTRATION</div>
-          <h1>Bienvenue sur APP DE CARTE INSTA</h1>
+          <h1>
+            Bienvenue{firstName ? `, ${firstName}` : ''} sur APP DE CARTE INSTA
+          </h1>
           <p className="page-subtitle">
-            Le socle de l’application est prêt. Les modules métier seront
-            intégrés progressivement.
+            Gérez les fiches des personnes, leurs structures et les types de cartes
+            depuis un espace unique.
           </p>
         </div>
         <Badge bg="success-subtle" className="status-badge" text="success">
@@ -104,9 +197,8 @@ function DashboardPage() {
           <div>
             <h2>Une base prête pour les prochains modules</h2>
             <p>
-              L’interface utilise React, TypeScript et Bootstrap. La navigation,
-              les composants partagés et le point de connexion à l’API sont en
-              place.
+              Le module Référentiels est disponible. Les autres modules métier
+              seront intégrés progressivement.
             </p>
           </div>
         </Card.Body>
@@ -115,9 +207,9 @@ function DashboardPage() {
       <div className="section-heading">
         <div>
           <div className="eyebrow">FEUILLE DE ROUTE</div>
-          <h2>Modules à intégrer</h2>
+          <h2>Modules métier</h2>
         </div>
-        <span className="text-secondary small">Disponibles progressivement</span>
+        <span className="text-secondary small">Accès selon votre profil</span>
       </div>
 
       <div className="row g-3">
@@ -126,6 +218,7 @@ function DashboardPage() {
             icon: 'bi-people',
             title: 'Référentiels',
             description: 'Personnes, structures et types de cartes',
+            to: '/personnes',
           },
           {
             icon: 'bi-arrow-repeat',
@@ -146,11 +239,23 @@ function DashboardPage() {
                 </div>
                 <div className="d-flex align-items-center justify-content-between gap-2">
                   <h3>{module.title}</h3>
-                  <Badge bg="light" className="navigation-badge" text="secondary">
-                    À venir
-                  </Badge>
+                  {module.to ? (
+                    <Badge bg="success-subtle" text="success">
+                      Disponible
+                    </Badge>
+                  ) : (
+                    <Badge bg="light" className="navigation-badge" text="secondary">
+                      À venir
+                    </Badge>
+                  )}
                 </div>
                 <p>{module.description}</p>
+                {module.to && (
+                  <Link className="module-card-link" to={module.to}>
+                    Ouvrir les référentiels
+                    <i aria-hidden="true" className="bi bi-arrow-right" />
+                  </Link>
+                )}
               </Card.Body>
             </Card>
           </div>
@@ -174,8 +279,22 @@ function NotFoundPage() {
   )
 }
 
-function App() {
+function AppShell() {
+  const { user, logout, notice } = useAuth()
   const [navigationOpen, setNavigationOpen] = useState(false)
+  if (!user) {
+    return null
+  }
+
+  const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ')
+  const displayName = fullName || user.email
+  const initials = fullName
+    ? fullName
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase())
+        .join('')
+    : user.email[0]?.toUpperCase()
 
   return (
     <div className="app-shell">
@@ -192,9 +311,25 @@ function App() {
           </div>
         </div>
         <div className="topbar-actions">
-          <Badge bg="primary-subtle" className="environment-badge" text="primary">
-            Administration
-          </Badge>
+          <div className="user-summary">
+            <div aria-hidden="true" className="user-avatar">
+              {initials}
+            </div>
+            <div className="user-details">
+              <span className="user-name">{displayName}</span>
+              <span className="user-role">{roleLabels[user.role]}</span>
+            </div>
+          </div>
+          <Button
+            aria-label="Se déconnecter"
+            className="logout-button"
+            onClick={() => void logout()}
+            title="Se déconnecter"
+            variant="outline-secondary"
+          >
+            <i aria-hidden="true" className="bi bi-box-arrow-right" />
+            <span>Déconnexion</span>
+          </Button>
           <Button
             aria-label="Ouvrir le menu de navigation"
             className="mobile-menu-button"
@@ -208,7 +343,7 @@ function App() {
 
       <div className="workspace">
         <aside aria-label="Navigation principale" className="desktop-sidebar">
-          <NavigationContent />
+          <NavigationContent role={user.role} />
           <div className="sidebar-footer">
             INSTA <span>•</span> Version 1.0
           </div>
@@ -224,7 +359,10 @@ function App() {
             <Offcanvas.Title>Navigation</Offcanvas.Title>
           </Offcanvas.Header>
           <Offcanvas.Body className="d-flex flex-column">
-            <NavigationContent onNavigate={() => setNavigationOpen(false)} />
+            <NavigationContent
+              onNavigate={() => setNavigationOpen(false)}
+              role={user.role}
+            />
             <div className="sidebar-footer mt-auto">
               INSTA <span>•</span> Version 1.0
             </div>
@@ -232,16 +370,35 @@ function App() {
         </Offcanvas>
 
         <main className="main-content">
-          <Routes>
-            <Route element={<DashboardPage />} path="/" />
-            <Route element={<NotFoundPage />} path="*" />
-          </Routes>
+          {notice && (
+            <div className="alert alert-warning m-3 mb-0" role="status">
+              {notice}
+            </div>
+          )}
+          <Outlet />
           <footer className="app-footer">
             APP DE CARTE INSTA <span>•</span> Établissement INSTA
           </footer>
         </main>
       </div>
     </div>
+  )
+}
+
+function App() {
+  return (
+    <Routes>
+      <Route element={<LoginPage />} path="/connexion" />
+      <Route element={<RequireAuth />}>
+        <Route element={<AppShell />}>
+          <Route element={<DashboardPage />} index />
+          <Route element={<PersonnesPage />} path="personnes" />
+          <Route element={<StructuresPage />} path="structures" />
+          <Route element={<TypesCartesPage />} path="types-cartes" />
+          <Route element={<NotFoundPage />} path="*" />
+        </Route>
+      </Route>
+    </Routes>
   )
 }
 
