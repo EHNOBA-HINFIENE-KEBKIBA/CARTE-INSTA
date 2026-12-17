@@ -1,22 +1,51 @@
+
 from django.db.models import Q
 from rest_framework import viewsets
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission, SAFE_METHODS
 
-from .models import AffectationCampagne, Campagne
+from apps.accounts.models import User
+from .models import (
+    AffectationCampagne,
+    Campagne,
+    ElementCampagneAutorise,
+)
 from .serializers import (
     AffectationCampagneSerializer,
     CampagneSerializer,
+    ElementCampagneAutoriseSerializer,
 )
+
+
+class CampagnePermission(BasePermission):
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        return (
+            request.method in SAFE_METHODS
+            or request.user.role in (
+                User.Role.SUPER_ADMIN,
+                User.Role.ADMIN,
+            )
+        )
 
 
 class CampagneViewSet(viewsets.ModelViewSet):
     queryset = Campagne.objects.all()
     serializer_class = CampagneSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (CampagnePermission,)
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        recherche = self.request.query_params.get("recherche", "").strip()
+
+        if self.request.user.role == User.Role.AGENT:
+            queryset = queryset.filter(
+                affectations__agent=self.request.user
+            )
+
+        recherche = self.request.query_params.get(
+            "recherche", ""
+        ).strip()
 
         if recherche:
             queryset = queryset.filter(
@@ -25,6 +54,7 @@ class CampagneViewSet(viewsets.ModelViewSet):
             )
 
         statut = self.request.query_params.get("statut")
+
         if statut:
             queryset = queryset.filter(statut=statut)
 
@@ -32,6 +62,45 @@ class CampagneViewSet(viewsets.ModelViewSet):
 
 
 class AffectationCampagneViewSet(viewsets.ModelViewSet):
-    queryset = AffectationCampagne.objects.all()
+    queryset = AffectationCampagne.objects.select_related(
+        "campagne",
+        "agent",
+    )
     serializer_class = AffectationCampagneSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (CampagnePermission,)
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+
+        if self.request.user.role == User.Role.AGENT:
+            queryset = queryset.filter(
+                agent=self.request.user
+            )
+
+        return queryset.distinct()
+
+
+class ElementCampagneAutoriseViewSet(viewsets.ModelViewSet):
+    queryset = ElementCampagneAutorise.objects.select_related(
+        "campagne",
+        "structure",
+    )
+    serializer_class = ElementCampagneAutoriseSerializer
+    permission_classes = (CampagnePermission,)
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+
+        if self.request.user.role == User.Role.AGENT:
+            queryset = queryset.filter(
+                campagne__affectations__agent=self.request.user
+            )
+
+        campagne = self.request.query_params.get("campagne")
+
+        if campagne:
+            queryset = queryset.filter(
+                campagne_id=campagne
+            )
+
+        return queryset.distinct()

@@ -1,7 +1,6 @@
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
-from uuid import uuid4
 
 
 class Personne(models.Model):
@@ -31,6 +30,7 @@ class Personne(models.Model):
     )
     date_naissance = models.DateField(blank=True, null=True)
     lieu_naissance = models.CharField(max_length=150, blank=True)
+    ville_residence = models.CharField(max_length=150, blank=True)
     nationalite = models.CharField(max_length=100, blank=True)
     telephone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
@@ -48,7 +48,17 @@ class Personne(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.identifiant_interne:
-            self.identifiant_interne = f"PER-{timezone.now():%Y}-{uuid4().hex[:10].upper()}"
+            year = timezone.now().year
+            prefix = f"PER-{year}-"
+            existing_numbers = []
+            for identifiant in Personne.objects.filter(
+                identifiant_interne__startswith=prefix
+            ).values_list("identifiant_interne", flat=True):
+                suffix = identifiant.rpartition("-")[2]
+                if suffix.isdigit():
+                    existing_numbers.append(int(suffix))
+            next_number = max(existing_numbers, default=0) + 1
+            self.identifiant_interne = f"{prefix}{next_number:05d}"
         super().save(*args, **kwargs)
 
     def __str__(self):

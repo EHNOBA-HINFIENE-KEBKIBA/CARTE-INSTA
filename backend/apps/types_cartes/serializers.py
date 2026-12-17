@@ -12,10 +12,13 @@ class ChampCarteSerializer(serializers.ModelSerializer):
             "code",
             "type_champ",
             "obligatoire",
+            "aide",
             "valeur_defaut",
+            "longueur_minimale",
             "longueur_maximale",
             "ordre_affichage",
             "visible_export",
+            "afficher_sur_carte",
             "options",
             "actif",
         )
@@ -35,7 +38,11 @@ class ChampCarteSerializer(serializers.ModelSerializer):
             getattr(self.instance, "code", ""),
         )
 
-        if type_champ == ChampCarte.TypeChamp.LISTE and not options:
+        if type_champ in (
+            ChampCarte.TypeChamp.LISTE,
+            ChampCarte.TypeChamp.CHOIX_UNIQUE,
+            ChampCarte.TypeChamp.CHOIX_MULTIPLE,
+        ) and not options:
             raise serializers.ValidationError({
                 "options": "Une liste de choix doit contenir au moins une option.",
             })
@@ -43,6 +50,23 @@ class ChampCarteSerializer(serializers.ModelSerializer):
         if not code.isidentifier():
             raise serializers.ValidationError({
                 "code": "Le code doit être un identifiant valide.",
+            })
+
+        longueur_minimale = valeurs.get(
+            "longueur_minimale",
+            getattr(self.instance, "longueur_minimale", None),
+        )
+        longueur_maximale = valeurs.get(
+            "longueur_maximale",
+            getattr(self.instance, "longueur_maximale", None),
+        )
+        if (
+            longueur_minimale is not None
+            and longueur_maximale is not None
+            and longueur_minimale > longueur_maximale
+        ):
+            raise serializers.ValidationError({
+                "longueur_minimale": "La longueur minimale ne peut pas dépasser la longueur maximale.",
             })
 
         return valeurs
@@ -58,6 +82,8 @@ class TypeCarteSerializer(serializers.ModelSerializer):
             "nom",
             "code",
             "description",
+            "categorie",
+            "configuration_version",
             "photographie_obligatoire",
             "documents_obligatoires",
             "duree_validite_jours",
@@ -66,7 +92,12 @@ class TypeCarteSerializer(serializers.ModelSerializer):
             "cree_le",
             "modifie_le",
         )
-        read_only_fields = ("id", "cree_le", "modifie_le")
+        read_only_fields = (
+            "id",
+            "configuration_version",
+            "cree_le",
+            "modifie_le",
+        )
 
     def validate_code(self, valeur):
         valeur = valeur.strip()
@@ -97,19 +128,39 @@ class TypeCarteSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         champs = validated_data.pop("champs", None)
+        if champs is not None:
+            from apps.campagnes.models import Campagne
+
+            campagne_ouverte = Campagne.objects.filter(
+                type_carte=instance,
+                statut__in=(Campagne.Statut.ACTIVE, Campagne.Statut.SUSPENDUE),
+            ).exists()
+            configuration_modifiee = any(
+                key in validated_data
+                for key in ("photographie_obligatoire", "documents_obligatoires")
+            )
+            if campagne_ouverte and (configuration_modifiee or champs is not None):
+                raise serializers.ValidationError({
+                    "champs": "La configuration du formulaire est verrouillée tant qu'une campagne liée est ouverte ou suspendue.",
+                })
 
         for champ, valeur in validated_data.items():
             setattr(instance, champ, valeur)
 
+        if champs is not None or validated_data:
+            instance.configuration_version += 1
         instance.save()
 
         if champs is not None:
-            instance.champs.all().delete()
+            codes_actifs = {champ["code"] for champ in champs}
+            instance.champs.exclude(code__in=codes_actifs).update(actif=False)
 
             for champ in champs:
-                ChampCarte.objects.create(
+                code = champ["code"]
+                ChampCarte.objects.update_or_create(
                     type_carte=instance,
-                    **champ,
+                    code=code,
+                    defaults=champ,
                 )
 
         return instance

@@ -58,7 +58,7 @@ export function LoginPage() {
           <div aria-hidden="true" className="brand-mark">
             <i className="bi bi-person-vcard-fill" />
           </div>
-          <div className="eyebrow">INSTITUT NATIONAL SUPÉRIEUR</div>
+          <div className="eyebrow">INSTITUT NATIONAL SUPÉRIEUR DES SCIENCES ET TECHNIQUE D'ABECHE</div>
           <h1 id="login-title">Connexion</h1>
           <p>Accédez à l’espace de gestion des cartes d’identification.</p>
         </div>

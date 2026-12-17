@@ -41,6 +41,10 @@ class PersonnesApiTests(APITestCase):
         )
         personne = Personne.objects.get(pk=reponse.data["id"])
         self.assertEqual(personne.historique.count(), 1)
+        self.assertRegex(
+            personne.identifiant_interne,
+            r"^PER-\d{4}-\d{5}$",
+        )
 
     def test_recherche_personne(self):
         Personne.objects.create(nom="Moussa", prenoms="Fatime")

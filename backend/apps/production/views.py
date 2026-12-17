@@ -1,7 +1,14 @@
-from rest_framework import viewsets
-from rest_framework.permissions import IsAuthenticated
 
-from .models import ElementProduction, LotProduction, Reimpression
+from rest_framework import viewsets
+
+from .models import (
+    ElementProduction,
+    LotProduction,
+    Reimpression,
+)
+
+from .permissions import PeutGererProduction
+
 from .serializers import (
     ElementProductionSerializer,
     LotProductionSerializer,
@@ -10,18 +17,71 @@ from .serializers import (
 
 
 class LotProductionViewSet(viewsets.ModelViewSet):
-    queryset = LotProduction.objects.all()
+    """
+    Gestion des lots de production.
+    """
+
+    queryset = LotProduction.objects.select_related(
+        "type_carte",
+        "campagne",
+        "responsable",
+    ).prefetch_related(
+        "elements",
+    )
+
     serializer_class = LotProductionSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (PeutGererProduction,)
+
+    http_method_names = (
+        "get",
+        "post",
+        "patch",
+        "head",
+        "options",
+    )
 
 
 class ElementProductionViewSet(viewsets.ModelViewSet):
-    queryset = ElementProduction.objects.all()
+    """
+    Gestion des éléments individuels d'un lot.
+    """
+
+    queryset = ElementProduction.objects.select_related(
+        "lot",
+        "lot__responsable",
+        "attribution",
+    )
+
     serializer_class = ElementProductionSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (PeutGererProduction,)
+
+    http_method_names = (
+        "get",
+        "post",
+        "patch",
+        "head",
+        "options",
+    )
 
 
 class ReimpressionViewSet(viewsets.ModelViewSet):
-    queryset = Reimpression.objects.all()
+    """
+    Gestion des demandes de réimpression.
+    """
+
+    queryset = Reimpression.objects.select_related(
+        "attribution",
+        "element_production",
+        "element_production__lot",
+        "utilisateur",
+    )
+
     serializer_class = ReimpressionSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (PeutGererProduction,)
+
+    http_method_names = (
+        "get",
+        "post",
+        "head",
+        "options",
+    )

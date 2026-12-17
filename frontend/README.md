@@ -34,4 +34,12 @@ npm run preview  # prévisualisation du build
 
 Le menu donne accès aux fiches personnes, aux structures et à leurs appartenances/mandats, ainsi qu’aux types de cartes et à leurs champs dynamiques. La recherche et la pagination s’appuient sur les API Django; les droits affichés dans le menu dépendent du rôle connecté et les autorisations restent contrôlées par l’API.
 
+## Modules métier
+
+- **Campagnes et demandes** : planification, affectations d’agents, formulaire public par campagne, champs dynamiques, demandes de cartes et pièces justificatives. Une soumission crée ou réutilise la fiche personne, enregistre sa demande et rattache son département/filière/niveau en conservant l’historique.
+- **Validation** : files de contrôle, demandes de correction et décisions finales. Les permissions et transitions métier restent validées par Django.
+- **Pilotage et administration** : indicateurs du tableau de bord, imports/exports, notifications, paramètres, gestion des comptes, réinitialisation des mots de passe et journal d’activité. La réinitialisation est réservée au super administrateur et révoque les jetons de renouvellement existants.
+- Les anciens écrans de production et de délivrance sont conservés dans le dépôt, mais ne sont pas exposés dans le parcours principal de la refonte.
+- Le formulaire étudiant public est accessible via `/campagne/:jeton`, sans compte étudiant.
+
 Le contrat OpenAPI du backend est exposé à `/api/schema/` et sa documentation à `/api/docs/`.

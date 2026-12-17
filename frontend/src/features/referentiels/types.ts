@@ -22,6 +22,7 @@ export type Person = {
   sexe: 'HOMME' | 'FEMME' | 'AUTRE' | ''
   date_naissance: string | null
   lieu_naissance: string
+  ville_residence: string
   nationalite: string
   telephone: string
   email: string
@@ -38,6 +39,7 @@ export type StructureType =
   | 'FACULTE'
   | 'DEPARTEMENT'
   | 'FILIERE'
+  | 'NIVEAU'
   | 'SERVICE'
   | 'DIRECTION'
   | 'ORGANISATION'
@@ -51,8 +53,39 @@ export type Structure = {
   code: string
   type_structure: StructureType
   structure_parente: number | null
+  type_carte: number | null
+  modele_origine: number | null
   active: boolean
   cree_le: string
+}
+
+export type StructureModel = {
+  id: number
+  nom: string
+  code: string
+  categorie: 'ETUDIANTE' | 'CHAMBRE_DELEGUES' | 'ADMINISTRATIVE' | 'CLUB_ASSOCIATION' | 'SIMPLE'
+  description: string
+  niveaux: {
+    code: string
+    label: string
+    type_structure: StructureType
+  }[]
+  actif: boolean
+  cree_le: string
+}
+
+export type StructureConfiguration = {
+  id: number
+  type_carte: number
+  modele_origine: number
+  niveaux_personnalises: {
+    code: string
+    label: string
+    type_structure: StructureType
+  }[]
+  actif: boolean
+  cree_le: string
+  modifie_le: string
 }
 
 export type Appartenance = {
@@ -86,10 +119,19 @@ export type Mandate = {
 
 export type CardFieldType =
   | 'TEXTE'
+  | 'TEXTE_LONG'
   | 'NOMBRE'
+  | 'NOMBRE_DECIMAL'
   | 'DATE'
   | 'LISTE'
+  | 'CHOIX_UNIQUE'
+  | 'CHOIX_MULTIPLE'
   | 'BOOLEEN'
+  | 'TELEPHONE'
+  | 'EMAIL'
+  | 'MATRICULE'
+  | 'PHOTO'
+  | 'FICHIER'
   | 'STRUCTURE'
 
 export type CardField = {
@@ -98,10 +140,13 @@ export type CardField = {
   code: string
   type_champ: CardFieldType
   obligatoire: boolean
+  aide: string
   valeur_defaut: string
+  longueur_minimale: number | null
   longueur_maximale: number | null
   ordre_affichage: number
   visible_export: boolean
+  afficher_sur_carte: boolean
   options: string[]
   actif: boolean
 }
@@ -111,6 +156,17 @@ export type CardType = {
   nom: string
   code: string
   description: string
+  categorie:
+    | 'ETUDIANTE'
+    | 'CHAMBRE_DELEGUES'
+    | 'RESPONSABLE_ETUDIANT'
+    | 'CLUB'
+    | 'ASSOCIATION'
+    | 'COMMISSION'
+    | 'PERSONNEL'
+    | 'TEMPORAIRE'
+    | 'PERSONNALISEE'
+  configuration_version: number
   photographie_obligatoire: boolean
   documents_obligatoires: boolean
   duree_validite_jours: number | null
@@ -133,6 +189,7 @@ export const structureTypeLabels: Record<StructureType, string> = {
   FACULTE: 'Faculté / école',
   DEPARTEMENT: 'Département',
   FILIERE: 'Filière',
+  NIVEAU: "Niveau d'étude",
   SERVICE: 'Service',
   DIRECTION: 'Direction',
   ORGANISATION: 'Organisation',
@@ -143,9 +200,18 @@ export const structureTypeLabels: Record<StructureType, string> = {
 
 export const cardFieldTypeLabels: Record<CardFieldType, string> = {
   TEXTE: 'Texte',
+  TEXTE_LONG: 'Texte long',
   NOMBRE: 'Nombre',
+  NOMBRE_DECIMAL: 'Nombre décimal',
   DATE: 'Date',
   LISTE: 'Liste de choix',
+  CHOIX_UNIQUE: 'Choix unique',
+  CHOIX_MULTIPLE: 'Choix multiple',
   BOOLEEN: 'Oui / Non',
+  TELEPHONE: 'Téléphone',
+  EMAIL: 'Adresse e-mail',
+  MATRICULE: 'Matricule',
+  PHOTO: 'Photo',
+  FICHIER: 'Fichier',
   STRUCTURE: 'Référence à une structure',
 }

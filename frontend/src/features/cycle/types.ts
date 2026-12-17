@@ -13,12 +13,15 @@ export type CampaignStatus =
   | 'ACTIVE'
   | 'SUSPENDUE'
   | 'CLOTUREE'
+  | 'ARCHIVE'
   | 'ANNULEE'
 
 export type CampaignAssignment = {
   id: number
   campagne: number
   agent: number
+  agent_email?: string
+  agent_nom?: string
   cree_le: string
 }
 
@@ -27,11 +30,17 @@ export type Campaign = {
   reference: string
   nom: string
   description: string
+  instructions: string
   type_carte: number
   date_debut: string
   date_fin: string
+  annee_academique: string
   statut: CampaignStatus
+  collecte_publique_active: boolean
+  jeton_public: string
+  formulaire_version: number
   affectations: CampaignAssignment[]
+  elements_structure_autorises: number[]
   cree_le: string
   modifie_le: string
 }
@@ -69,7 +78,8 @@ export type CardRequest = {
   campagne: number | null
   origine: string
   motif: string
-  agent_responsable: number
+  agent_responsable: number | null
+  source_collecte: 'AGENT' | 'MOBILE' | 'WEB_PUBLIC' | 'ADMINISTRATION'
   informations_specifiques: Record<string, unknown>
   statut: CardRequestStatus
   motif_refus: string
@@ -92,6 +102,7 @@ export type PersonOption = {
   identifiant_interne: string
   nom: string
   prenoms: string
+  photographie?: string | null
 }
 
 export type CampaignCardType = Pick<
@@ -105,6 +116,7 @@ export const campaignStatusLabels: Record<CampaignStatus, string> = {
   ACTIVE: 'Active',
   SUSPENDUE: 'Suspendue',
   CLOTUREE: 'Clôturée',
+  ARCHIVE: 'Archivée',
   ANNULEE: 'Annulée',
 }
 

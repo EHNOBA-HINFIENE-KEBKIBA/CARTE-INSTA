@@ -129,3 +129,59 @@ class SynchronisationApiTests(APITestCase):
         demande = DemandeCarte.objects.get(pk=reponse.data["resultat_serveur"]["id"])
         self.assertEqual(demande.personne, personne)
         self.assertEqual(demande.statut, DemandeCarte.Statut.EN_ATTENTE_CONTROLE)
+        self.assertEqual(demande.source_collecte, DemandeCarte.SourceCollecte.MOBILE)
+
+    def test_recevoir_operations_en_lot(self):
+        identifiant = uuid.uuid4()
+        reponse = self.client.post(
+            reverse("synchronisation-batch"),
+            {
+                "operations": [
+                    {
+                        "identifiant_operation": str(identifiant),
+                        "campagne": self.campagne.pk,
+                        "type_operation": "PERSONNE",
+                        "donnees": {"nom": "Moussa", "prenoms": "Ali"},
+                    },
+                    {
+                        "identifiant_operation": str(uuid.uuid4()),
+                        "campagne": self.campagne.pk,
+                        "type_operation": "PERSONNE",
+                        "donnees": {"nom": "Fatime", "prenoms": "Amina"},
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(reponse.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(reponse.data["operations"]), 2)
+        self.assertTrue(all(item["accepte"] for item in reponse.data["operations"]))
+
+    def test_traiter_personne_par_identite_exacte_sans_doublon(self):
+        premiere = Personne.objects.create(
+            nom="Diallo",
+            prenoms="Mariam",
+            date_naissance="2004-02-10",
+        )
+        reception = self.client.post(
+            reverse("synchronisation-list"),
+            {
+                "identifiant_operation": str(uuid.uuid4()),
+                "campagne": self.campagne.pk,
+                "type_operation": "PERSONNE",
+                "donnees": {
+                    "nom": "Diallo",
+                    "prenoms": "Mariam",
+                    "date_naissance": "2004-02-10",
+                },
+            },
+            format="json",
+        )
+        reponse = self.client.post(
+            reverse("synchronisation-traiter", args=[reception.data["id"]]),
+            {},
+            format="json",
+        )
+        self.assertEqual(reponse.status_code, status.HTTP_200_OK)
+        self.assertEqual(Personne.objects.count(), 1)
+        self.assertEqual(reponse.data["resultat_serveur"]["id"], premiere.pk)

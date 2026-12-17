@@ -1,14 +1,38 @@
-from rest_framework import viewsets
-from rest_framework.permissions import IsAuthenticated
+from rest_framework import status, viewsets
+from rest_framework.permissions import BasePermission, SAFE_METHODS
+from rest_framework.response import Response
+from rest_framework.decorators import action
 
-from .models import Appartenance, Mandat, Structure
-from .serializers import AppartenanceSerializer, MandatSerializer, StructureSerializer
+from apps.accounts.models import User
+from .models import (
+    Appartenance,
+    ConfigurationStructureType,
+    Mandat,
+    ModeleStructure,
+    Structure,
+)
+from .serializers import (
+    AppartenanceSerializer,
+    ConfigurationStructureTypeSerializer,
+    MandatSerializer,
+    ModeleStructureSerializer,
+    StructureSerializer,
+)
+
+
+class IsAdminOrReadOnly(BasePermission):
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        if request.method in SAFE_METHODS:
+            return True
+        return request.user.role in (User.Role.SUPER_ADMIN, User.Role.ADMIN)
 
 
 class StructureViewSet(viewsets.ModelViewSet):
     queryset = Structure.objects.all()
     serializer_class = StructureSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAdminOrReadOnly,)
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -20,13 +44,28 @@ class StructureViewSet(viewsets.ModelViewSet):
         return queryset.distinct()
 
 
+class ModeleStructureViewSet(viewsets.ModelViewSet):
+    queryset = ModeleStructure.objects.all()
+    serializer_class = ModeleStructureSerializer
+    permission_classes = (IsAdminOrReadOnly,)
+
+
+class ConfigurationStructureTypeViewSet(viewsets.ModelViewSet):
+    queryset = ConfigurationStructureType.objects.select_related(
+        "type_carte",
+        "modele_origine",
+    )
+    serializer_class = ConfigurationStructureTypeSerializer
+    permission_classes = (IsAdminOrReadOnly,)
+
+
 class AppartenanceViewSet(viewsets.ModelViewSet):
     queryset = Appartenance.objects.all()
     serializer_class = AppartenanceSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAdminOrReadOnly,)
 
 
 class MandatViewSet(viewsets.ModelViewSet):
     queryset = Mandat.objects.all()
     serializer_class = MandatSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAdminOrReadOnly,)

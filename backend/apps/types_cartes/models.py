@@ -3,9 +3,26 @@ from django.core.exceptions import ValidationError
 
 
 class TypeCarte(models.Model):
+    class Categorie(models.TextChoices):
+        ETUDIANTE = "ETUDIANTE", "Carte étudiante"
+        CHAMBRE_DELEGUES = "CHAMBRE_DELEGUES", "Chambre des délégués"
+        RESPONSABLE_ETUDIANT = "RESPONSABLE_ETUDIANT", "Responsable étudiant"
+        CLUB = "CLUB", "Carte de club"
+        ASSOCIATION = "ASSOCIATION", "Carte d'association"
+        COMMISSION = "COMMISSION", "Carte de commission"
+        PERSONNEL = "PERSONNEL", "Carte du personnel"
+        TEMPORAIRE = "TEMPORAIRE", "Carte temporaire"
+        PERSONNALISEE = "PERSONNALISEE", "Type personnalisé"
+
     nom = models.CharField(max_length=150)
     code = models.CharField(max_length=50, unique=True)
     description = models.TextField(blank=True)
+    categorie = models.CharField(
+        max_length=30,
+        choices=Categorie.choices,
+        default=Categorie.PERSONNALISEE,
+    )
+    configuration_version = models.PositiveIntegerField(default=1)
     photographie_obligatoire = models.BooleanField(default=False)
     documents_obligatoires = models.BooleanField(default=False)
     duree_validite_jours = models.PositiveIntegerField(
@@ -26,10 +43,19 @@ class TypeCarte(models.Model):
 class ChampCarte(models.Model):
     class TypeChamp(models.TextChoices):
         TEXTE = "TEXTE", "Texte"
+        TEXTE_LONG = "TEXTE_LONG", "Texte long"
         NOMBRE = "NOMBRE", "Nombre"
+        NOMBRE_DECIMAL = "NOMBRE_DECIMAL", "Nombre décimal"
         DATE = "DATE", "Date"
         LISTE = "LISTE", "Liste de choix"
+        CHOIX_UNIQUE = "CHOIX_UNIQUE", "Choix unique"
+        CHOIX_MULTIPLE = "CHOIX_MULTIPLE", "Choix multiple"
         BOOLEEN = "BOOLEEN", "Oui ou Non"
+        TELEPHONE = "TELEPHONE", "Téléphone"
+        EMAIL = "EMAIL", "Adresse e-mail"
+        MATRICULE = "MATRICULE", "Matricule"
+        PHOTO = "PHOTO", "Photo"
+        FICHIER = "FICHIER", "Fichier"
         STRUCTURE = "STRUCTURE", "Référence à une structure"
 
     type_carte = models.ForeignKey(
@@ -44,13 +70,16 @@ class ChampCarte(models.Model):
         choices=TypeChamp.choices,
     )
     obligatoire = models.BooleanField(default=False)
+    aide = models.CharField(max_length=300, blank=True)
     valeur_defaut = models.CharField(max_length=500, blank=True)
+    longueur_minimale = models.PositiveIntegerField(blank=True, null=True)
     longueur_maximale = models.PositiveIntegerField(
         blank=True,
         null=True,
     )
     ordre_affichage = models.PositiveIntegerField(default=0)
     visible_export = models.BooleanField(default=True)
+    afficher_sur_carte = models.BooleanField(default=False)
     options = models.JSONField(default=list, blank=True)
     actif = models.BooleanField(default=True)
 
@@ -64,7 +93,11 @@ class ChampCarte(models.Model):
         ]
 
     def clean(self):
-        if self.type_champ == self.TypeChamp.LISTE and not self.options:
+        if self.type_champ in (
+            self.TypeChamp.LISTE,
+            self.TypeChamp.CHOIX_UNIQUE,
+            self.TypeChamp.CHOIX_MULTIPLE,
+        ) and not self.options:
             raise ValidationError({
                 "options": "Une liste de choix doit contenir au moins une option.",
             })

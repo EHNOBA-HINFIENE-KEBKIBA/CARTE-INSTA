@@ -7,11 +7,12 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  --insta-navy: #142b4a;
-  --insta-blue: #1d5ca8;
-  --insta-background: #f5f7fb;
-  --insta-border: #e7ebf1;
-  --insta-muted: #738096;
+  --insta-navy: #152b42;
+  --insta-blue: #1d5f73;
+  --insta-background: #f4f7f7;
+  --insta-border: #e2e9e9;
+  --insta-muted: #6d7f87;
+  --insta-teal: #17a69a;
 }
 
 body {

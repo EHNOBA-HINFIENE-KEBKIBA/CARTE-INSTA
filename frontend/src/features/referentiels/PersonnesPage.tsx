@@ -28,6 +28,7 @@ const emptyPerson = {
   sexe: '' as Person['sexe'],
   date_naissance: '',
   lieu_naissance: '',
+  ville_residence: '',
   nationalite: '',
   telephone: '',
   email: '',
@@ -53,6 +54,7 @@ function PersonneModal({
           sexe: person.sexe,
           date_naissance: person.date_naissance ?? '',
           lieu_naissance: person.lieu_naissance,
+          ville_residence: person.ville_residence,
           nationalite: person.nationalite,
           telephone: person.telephone,
           email: person.email,
@@ -211,6 +213,16 @@ function PersonneModal({
                   maxLength={150}
                   onChange={(event) => update('lieu_naissance', event.target.value)}
                   value={form.lieu_naissance}
+                />
+              </Form.Group>
+            </div>
+            <div className="col-md-6">
+              <Form.Group controlId="person-ville-residence">
+                <Form.Label>Ville de résidence</Form.Label>
+                <Form.Control
+                  maxLength={150}
+                  onChange={(event) => update('ville_residence', event.target.value)}
+                  value={form.ville_residence}
                 />
               </Form.Group>
             </div>
@@ -436,6 +448,12 @@ export function PersonnesPage() {
         title="Personnes"
       />
 
+      <Alert variant="info">
+        Pour une campagne, les étudiants remplissent le formulaire de collecte :
+        leur demande est liée à une fiche personne, créée automatiquement si
+        nécessaire. Utilisez cette page pour rechercher, corriger ou créer une
+        fiche hors campagne.
+      </Alert>
       {success && (
         <Alert dismissible onClose={() => setSuccess(null)} variant="success">
           {success}

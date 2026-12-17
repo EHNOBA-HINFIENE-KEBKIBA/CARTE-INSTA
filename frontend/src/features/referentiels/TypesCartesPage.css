@@ -1,0 +1,876 @@
+
+/* ==========================================================================
+   TYPES DE CARTES — DESIGN GÉNÉRAL
+   ========================================================================== */
+
+.ct-page {
+  --ct-radius: 0.85rem;
+  --ct-radius-sm: 0.6rem;
+  --ct-transition: 180ms ease;
+}
+
+.ct-page .alert {
+  border-radius: var(--ct-radius-sm);
+}
+
+/* ==========================================================================
+   BARRE D'OUTILS
+   ========================================================================== */
+
+.ct-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem 1.25rem;
+  padding: 1rem;
+  margin-bottom: 1.1rem;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--ct-radius);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.025);
+}
+
+.ct-search {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1 1 350px;
+  max-width: 680px;
+}
+
+.ct-search .bi-search {
+  color: var(--bs-secondary-color);
+  font-size: 1rem;
+}
+
+.ct-search .form-control {
+  min-width: 120px;
+}
+
+.ct-toolbar-side {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+
+.ct-count {
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.ct-count strong {
+  color: var(--bs-emphasis-color);
+  font-weight: 700;
+}
+
+/* ==========================================================================
+   TABLEAU
+   ========================================================================== */
+
+.ct-table-card {
+  overflow: hidden;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--ct-radius);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.025);
+}
+
+.ct-table {
+  margin-bottom: 0;
+}
+
+.ct-table thead th {
+  padding: 0.95rem 0.85rem;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-secondary-color);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.ct-table tbody td {
+  padding: 0.9rem 0.85rem;
+  vertical-align: middle;
+}
+
+.ct-table tbody tr {
+  transition: background-color var(--ct-transition);
+}
+
+.ct-table tbody tr:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.ct-name {
+  color: var(--bs-emphasis-color);
+  font-weight: 700;
+}
+
+.ct-desc {
+  max-width: 340px;
+  margin-top: 0.45rem;
+  color: var(--bs-secondary-color);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.ct-code {
+  display: inline-block;
+  padding: 0.3rem 0.5rem;
+  color: var(--bs-emphasis-color);
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.4rem;
+  font-family: var(--bs-font-monospace);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.ct-requirements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.ct-requirements .badge {
+  font-weight: 500;
+  padding: 0.4rem 0.5rem;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 999px;
+}
+
+.ct-status-dot {
+  width: 0.42rem;
+  height: 0.42rem;
+  display: inline-block;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.ct-state {
+  padding: 3.5rem 1rem !important;
+  color: var(--bs-secondary-color);
+  text-align: center;
+}
+
+.ct-state > .bi {
+  display: block;
+  margin-bottom: 0.7rem;
+  font-size: 2.2rem;
+  opacity: 0.65;
+}
+
+.ct-state strong,
+.ct-state span {
+  display: block;
+}
+
+.ct-state strong {
+  margin-bottom: 0.25rem;
+  color: var(--bs-emphasis-color);
+}
+
+.ct-pagination {
+  padding: 0.85rem 1rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+/* ==========================================================================
+   MODALE
+   ========================================================================== */
+
+.ct-modal .modal-content {
+  overflow: hidden;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 1rem;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.18);
+}
+
+.ct-modal .modal-header {
+  position: relative;
+  z-index: 2;
+  padding: 1.1rem 1.4rem;
+  background: var(--bs-body-bg);
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.ct-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.ct-modal-title strong {
+  display: block;
+  color: var(--bs-emphasis-color);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.ct-modal-title small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--bs-secondary-color);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.ct-modal-icon {
+  display: grid;
+  width: 2.7rem;
+  height: 2.7rem;
+  flex: 0 0 2.7rem;
+  place-items: center;
+  color: var(--bs-primary);
+  background: var(--bs-primary-bg-subtle);
+  border-radius: 0.75rem;
+  font-size: 1.2rem;
+}
+
+.ct-modal .modal-body {
+  padding: 1.25rem 1.4rem;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.ct-modal .modal-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.9rem 1.4rem;
+  background: var(--bs-modal-bg);
+  border-top: 1px solid var(--bs-border-color);
+}
+
+/*
+ * Le formulaire enveloppe l'en-tête, le corps et le pied de la modale.
+ * Il doit être une colonne flexible pour permettre au corps de défiler.
+ */
+
+.ct-modal .modal-content > form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ct-modal .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ct-footer-hint {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+  color: var(--bs-secondary-color);
+  font-size: 0.82rem;
+}
+
+/* ==========================================================================
+   SECTIONS DU FORMULAIRE
+   ========================================================================== */
+
+.ct-section {
+  padding: 1.25rem;
+  margin-bottom: 1.15rem;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--ct-radius);
+}
+
+.ct-section:last-child {
+  margin-bottom: 0;
+}
+
+.ct-section-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  margin-bottom: 1.15rem;
+}
+
+.ct-section-number {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: 0 0 2.25rem;
+  place-items: center;
+  color: var(--bs-primary);
+  background: var(--bs-primary-bg-subtle);
+  border-radius: 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.ct-section-title {
+  margin: 0;
+  color: var(--bs-emphasis-color);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.ct-section-help {
+  margin: 0.3rem 0 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.ct-section .form-label {
+  margin-bottom: 0.4rem;
+  color: var(--bs-emphasis-color);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.ct-section .form-control,
+.ct-section .form-select {
+  min-height: 2.65rem;
+  border-radius: 0.55rem;
+}
+
+.ct-section textarea.form-control {
+  min-height: auto;
+}
+
+.ct-section .form-control:focus,
+.ct-section .form-select:focus {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0 0 0.2rem rgba(var(--bs-primary-rgb), 0.12);
+}
+
+.ct-section .form-text {
+  font-size: 0.76rem;
+}
+
+/* ==========================================================================
+   OPTIONS GÉNÉRALES
+   ========================================================================== */
+
+.ct-options-panel {
+  padding: 1rem;
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--ct-radius-sm);
+}
+
+.ct-options-title {
+  display: block;
+  margin-bottom: 0.8rem;
+  color: var(--bs-emphasis-color);
+  font-size: 0.85rem;
+}
+
+.ct-options-panel .form-check {
+  margin-bottom: 0;
+}
+
+/* ==========================================================================
+   STRUCTURE ASSOCIÉE
+   ========================================================================== */
+
+.ct-structure-accordion {
+  overflow: hidden;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--ct-radius-sm);
+}
+
+.ct-structure-accordion .accordion-item {
+  border: 0;
+}
+
+.ct-structure-accordion .accordion-button {
+  gap: 0.5rem;
+  padding: 0.95rem 1rem;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-emphasis-color);
+  font-size: 0.9rem;
+  box-shadow: none;
+}
+
+.ct-structure-accordion .accordion-button:not(.collapsed) {
+  color: var(--bs-primary);
+  background: var(--bs-primary-bg-subtle);
+}
+
+.ct-structure-accordion .accordion-body {
+  padding: 1.1rem;
+}
+
+.ct-level-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.7rem;
+  padding: 0.85rem;
+  margin-bottom: 0.75rem;
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--ct-radius-sm);
+}
+
+.ct-level-index {
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  flex: 0 0 1.8rem;
+  place-items: center;
+  margin-bottom: 0.35rem;
+  color: var(--bs-primary);
+  background: var(--bs-primary-bg-subtle);
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.ct-level-row .form-label {
+  font-size: 0.78rem;
+}
+
+.ct-icon-button {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 2.5rem;
+  place-items: center;
+  margin-bottom: 0.1rem;
+}
+
+.ct-info-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  color: var(--bs-secondary-color);
+  background: var(--bs-tertiary-bg);
+  border-radius: var(--ct-radius-sm);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.ct-info-note .bi {
+  color: var(--bs-primary);
+}
+
+/* ==========================================================================
+   CHAMPS SPÉCIFIQUES
+   ========================================================================== */
+
+.ct-fields-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.ct-fields-heading .ct-section-heading {
+  margin-bottom: 0;
+}
+
+.ct-progress-panel {
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--ct-radius-sm);
+}
+
+.ct-progress-panel .progress {
+  height: 0.55rem;
+  overflow: hidden;
+  background: var(--bs-secondary-bg);
+  border-radius: 999px;
+}
+
+.ct-progress-panel .progress-bar {
+  border-radius: 999px;
+  transition: width 250ms ease;
+}
+
+.ct-field-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin-bottom: 0.8rem;
+}
+
+.ct-empty-fields {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 2.2rem 1rem;
+  color: var(--bs-secondary-color);
+  background: var(--bs-tertiary-bg);
+  border: 1px dashed var(--bs-border-color);
+  border-radius: var(--ct-radius-sm);
+  text-align: center;
+}
+
+.ct-empty-fields > .bi {
+  color: var(--bs-primary);
+  font-size: 2rem;
+}
+
+.ct-empty-fields strong {
+  color: var(--bs-emphasis-color);
+}
+
+.ct-empty-fields span {
+  max-width: 420px;
+  font-size: 0.83rem;
+}
+
+/* ==========================================================================
+   CARTES DE CHAMPS REPLIABLES
+   ========================================================================== */
+
+.ct-field-card {
+  overflow: hidden;
+  margin-bottom: 0.75rem;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-left-width: 4px;
+  border-radius: var(--ct-radius-sm);
+  transition:
+    border-color var(--ct-transition),
+    box-shadow var(--ct-transition);
+}
+
+.ct-field-card.is-done {
+  border-left-color: var(--bs-success);
+}
+
+.ct-field-card.is-todo {
+  border-left-color: var(--bs-warning);
+}
+
+.ct-field-card.is-inactive {
+  border-left-color: var(--bs-secondary);
+  opacity: 0.85;
+}
+
+.ct-field-card:focus-within {
+  box-shadow: 0 0 0 2px rgba(var(--bs-primary-rgb), 0.08);
+}
+
+.ct-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem 0.85rem;
+  min-height: 3.5rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--bs-tertiary-bg);
+  cursor: pointer;
+  transition: background-color var(--ct-transition);
+}
+
+.ct-field-header:hover {
+  background: var(--bs-secondary-bg);
+}
+
+.ct-field-header:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
+.ct-field-title {
+  display: flex;
+  align-items: center;
+  flex: 1 1 250px;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.ct-field-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--bs-emphasis-color);
+  font-size: 0.88rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ct-field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ct-field-actions .btn {
+  white-space: nowrap;
+}
+
+.ct-chevron {
+  flex: 0 0 auto;
+  color: var(--bs-secondary-color);
+  transition: transform 180ms ease;
+}
+
+.ct-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.ct-field-body {
+  padding: 1.15rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.ct-field-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem 1.4rem;
+  padding: 0.9rem;
+  background: var(--bs-tertiary-bg);
+  border-radius: var(--ct-radius-sm);
+}
+
+.ct-field-options .form-check {
+  margin: 0;
+}
+
+/* ==========================================================================
+   BOUTONS ET INTERACTIONS
+   ========================================================================== */
+
+.ct-modal .btn {
+  border-radius: 0.55rem;
+  font-weight: 600;
+}
+
+.ct-modal .btn-sm {
+  font-size: 0.78rem;
+}
+
+.ct-modal .btn:focus-visible,
+.ct-page .btn:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   BARRE DE DÉFILEMENT DE LA MODALE
+   ========================================================================== */
+
+/* Chrome, Edge, Brave, Opera */
+
+.ct-modal .modal-body::-webkit-scrollbar {
+  width: 12px;
+}
+
+.ct-modal .modal-body::-webkit-scrollbar-track {
+  background: var(--bs-tertiary-bg);
+  border-left: 1px solid var(--bs-border-color);
+}
+
+.ct-modal .modal-body::-webkit-scrollbar-thumb {
+  background: var(--bs-secondary-color);
+  border: 3px solid var(--bs-tertiary-bg);
+  border-radius: 999px;
+}
+
+.ct-modal .modal-body::-webkit-scrollbar-thumb:hover {
+  background: var(--bs-primary);
+}
+
+/* Firefox */
+
+@supports (-moz-appearance: none) {
+  .ct-modal .modal-body {
+    scrollbar-width: auto;
+    scrollbar-color:
+      var(--bs-secondary-color)
+      var(--bs-tertiary-bg);
+  }
+}
+
+/* ==========================================================================
+   RESPONSIVE — TABLETTES ET MOBILES
+   ========================================================================== */
+
+@media (max-width: 767.98px) {
+  .ct-toolbar {
+    align-items: stretch;
+  }
+
+  .ct-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .ct-toolbar-side {
+    justify-content: space-between;
+  }
+
+  .ct-section {
+    padding: 1rem;
+  }
+
+  .ct-level-row {
+    align-items: flex-start;
+  }
+
+  .ct-modal .modal-header {
+    padding: 0.9rem 1rem;
+  }
+
+  .ct-modal .modal-body {
+    padding: 1rem;
+  }
+
+  .ct-modal .modal-footer {
+    padding: 0.8rem 1rem;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .ct-search {
+    flex-wrap: wrap;
+  }
+
+  .ct-search .form-control {
+    flex: 1 1 calc(100% - 2rem);
+  }
+
+  .ct-search .btn {
+    flex: 1 1 auto;
+  }
+
+  .ct-toolbar-side {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .ct-section {
+    padding: 0.85rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .ct-section-heading {
+    gap: 0.65rem;
+  }
+
+  .ct-section-number {
+    width: 2rem;
+    height: 2rem;
+    flex-basis: 2rem;
+  }
+
+  .ct-section-title {
+    font-size: 0.98rem;
+  }
+
+  .ct-field-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ct-field-title {
+    width: 100%;
+  }
+
+  .ct-field-actions {
+    width: 100%;
+  }
+
+  .ct-field-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .ct-field-body {
+    padding: 0.85rem;
+  }
+
+  .ct-field-options {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .ct-fields-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ct-fields-heading > .btn {
+    width: 100%;
+  }
+
+  .ct-field-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ct-field-toolbar > div {
+    width: 100%;
+  }
+
+  .ct-field-toolbar .btn {
+    flex: 1 1 auto;
+  }
+
+  .ct-level-row {
+    flex-wrap: wrap;
+  }
+
+  .ct-level-index {
+    margin-top: 0.2rem;
+  }
+
+  .ct-level-row > .row {
+    flex-basis: calc(100% - 3rem);
+  }
+
+  .ct-icon-button {
+    margin-left: auto;
+  }
+
+  .ct-footer-hint {
+    flex-basis: 100%;
+    margin-right: 0;
+  }
+
+  .ct-modal .modal-footer {
+    justify-content: flex-end;
+  }
+}
+
+/* ==========================================================================
+   ACCESSIBILITÉ — RÉDUCTION DES ANIMATIONS
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-page *,
+  .ct-modal *,
+  .ct-field-card,
+  .ct-chevron,
+  .ct-progress-panel .progress-bar {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

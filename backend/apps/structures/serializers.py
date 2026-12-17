@@ -1,6 +1,43 @@
 from rest_framework import serializers
 
-from .models import Appartenance, Mandat, Structure
+from .models import (
+    Appartenance,
+    ConfigurationStructureType,
+    Mandat,
+    ModeleStructure,
+    Structure,
+)
+
+
+class ModeleStructureSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ModeleStructure
+        fields = (
+            "id",
+            "nom",
+            "code",
+            "categorie",
+            "description",
+            "niveaux",
+            "actif",
+            "cree_le",
+        )
+        read_only_fields = ("id", "cree_le")
+
+
+class ConfigurationStructureTypeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ConfigurationStructureType
+        fields = (
+            "id",
+            "type_carte",
+            "modele_origine",
+            "niveaux_personnalises",
+            "actif",
+            "cree_le",
+            "modifie_le",
+        )
+        read_only_fields = ("id", "cree_le", "modifie_le")
 
 
 class StructureSerializer(serializers.ModelSerializer):
@@ -12,10 +49,64 @@ class StructureSerializer(serializers.ModelSerializer):
             "code",
             "type_structure",
             "structure_parente",
+            "type_carte",
+            "modele_origine",
             "active",
             "cree_le",
         )
         read_only_fields = ("id", "cree_le")
+
+    def validate(self, valeurs):
+        type_structure = valeurs.get(
+            "type_structure",
+            getattr(self.instance, "type_structure", None),
+        )
+        parent = valeurs.get(
+            "structure_parente",
+            getattr(self.instance, "structure_parente", None),
+        )
+        required_parent = {
+            Structure.Type.FILIERE: Structure.Type.DEPARTEMENT,
+            Structure.Type.NIVEAU: Structure.Type.FILIERE,
+        }
+        allowed_parents = {
+            Structure.Type.FACULTE: {Structure.Type.ETABLISSEMENT},
+            Structure.Type.DEPARTEMENT: {
+                Structure.Type.ETABLISSEMENT,
+                Structure.Type.FACULTE,
+            },
+            Structure.Type.FILIERE: {Structure.Type.DEPARTEMENT},
+            Structure.Type.NIVEAU: {Structure.Type.FILIERE},
+            Structure.Type.ETABLISSEMENT: set(),
+        }
+
+        if type_structure in required_parent and parent is None:
+            raise serializers.ValidationError({
+                "structure_parente": (
+                    "Une filière doit être rattachée à un département."
+                    if type_structure == Structure.Type.FILIERE
+                    else "Un niveau doit être rattaché à une filière."
+                ),
+            })
+        if type_structure in allowed_parents and parent:
+            if parent.type_structure not in allowed_parents[type_structure]:
+                raise serializers.ValidationError({
+                    "structure_parente": "Le rattachement ne correspond pas au type de structure.",
+                })
+            if not parent.active:
+                raise serializers.ValidationError({
+                    "structure_parente": "La structure parente doit être active.",
+                })
+
+        current = parent
+        while current:
+            if self.instance and current.pk == self.instance.pk:
+                raise serializers.ValidationError({
+                    "structure_parente": "Une structure ne peut pas être son propre parent ou un descendant.",
+                })
+            current = current.structure_parente
+
+        return valeurs
 
 
 class AppartenanceSerializer(serializers.ModelSerializer):

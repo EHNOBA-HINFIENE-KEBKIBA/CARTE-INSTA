@@ -17,6 +17,7 @@ import { PageHeading } from '../../shared/components/PageHeading'
 import { apiErrorMessage, fetchAll, requireData } from '../cycle/api'
 import type { Campaign, CampaignCardType } from '../cycle/types'
 import type { AuthUser, UserRole } from '../auth/types'
+import type { CardField } from '../referentiels/types'
 
 type DashboardData = {
   total_personnes: number
@@ -25,6 +26,10 @@ type DashboardData = {
   total_attributions: number
   attributions_par_statut: Record<string, number>
   campagnes_par_statut: Record<string, number>
+  recensements_par_campagne: { campagne_id: number | null; campagne__nom: string | null; nombre: number }[]
+  recensements_par_type_carte: { type_carte_id: number; type_carte__nom: string; nombre: number }[]
+  recensements_par_source: { source_collecte: string; nombre: number }[]
+  evolution_journaliere: { date_demande: string; nombre: number }[]
 }
 
 type ExportRecord = {
@@ -36,6 +41,26 @@ type ExportRecord = {
   format_fichier: string
   nombre_lignes: number
   cree_le: string
+}
+
+type ExportProfile = {
+  id: number
+  nom: string
+  type_carte: number | null
+  format_fichier: string
+  champs: { code: string; libelle: string }[]
+  cree_le: string
+  modifie_le: string
+}
+
+type ExportPreview = {
+  nombre_selectionne: number
+  nombre_dossiers_valides: number
+  photographies_disponibles: number
+  photographies_manquantes: number
+  dossiers_incomplets: number
+  doublons_potentiels: number
+  inclut_non_valides: boolean
 }
 
 type ImportPreview = {
@@ -176,14 +201,239 @@ function DashboardPanel() {
   )
 }
 
+function ReportsPanel() {
+  const [campaigns, setCampaigns] = useState<Campaign[]>([])
+  const [cardTypes, setCardTypes] = useState<CampaignCardType[]>([])
+  const [structures, setStructures] = useState<{ id: number; nom: string }[]>([])
+  const [agents, setAgents] = useState<{ id: number; email: string; first_name: string; last_name: string }[]>([])
+  const [filters, setFilters] = useState({
+    campagne: '',
+    type_carte: '',
+    structure: '',
+    statut: '',
+    source: '',
+    agent: '',
+    date_debut: '',
+    date_fin: '',
+  })
+  const [data, setData] = useState<DashboardData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      fetchAll<Campaign>('/campagnes/'),
+      fetchAll<CampaignCardType>('/types-cartes/'),
+      fetchAll<{ id: number; nom: string }>('/structures/'),
+      fetchAll<{ id: number; email: string; first_name: string; last_name: string }>('/users/?role=AGENT'),
+    ]).then(([campaignItems, cardTypeItems, structureItems, agentItems]) => {
+      if (active) {
+        setCampaigns(campaignItems)
+        setCardTypes(cardTypeItems)
+        setStructures(structureItems)
+        setAgents(agentItems)
+      }
+    }).catch((loadError: unknown) => {
+      if (active) setError(apiErrorMessage(loadError))
+    })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    const params = new URLSearchParams()
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value) params.set(key, value)
+    })
+    apiRequest<DashboardData>(`/rapports/tableau-de-bord/${params.size ? `?${params}` : ''}`)
+      .then((response) => {
+        if (!response) throw new Error('Le serveur n’a pas renvoyé les rapports.')
+        if (active) {
+          setData(response)
+          setError(null)
+        }
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(apiErrorMessage(loadError))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [filters, refresh])
+
+  const metrics = [
+    { label: 'Personnes uniques', value: data?.total_personnes },
+    { label: 'Recensements', value: data?.total_demandes },
+    { label: 'Validés', value: data?.demandes_par_statut.VALIDEE ?? data?.demandes_par_statut.CONVERTIE ?? 0 },
+    { label: 'À corriger', value: data?.demandes_par_statut.A_CORRIGER ?? 0 },
+  ]
+
+  return (
+    <section>
+      {error && <Alert variant="danger">{error}</Alert>}
+      <Card className="mb-3">
+        <Card.Body>
+          <div className="row g-3">
+            <div className="col-md-4">
+              <Form.Group controlId="report-campaign">
+                <Form.Label>Campagne</Form.Label>
+                <Form.Select value={filters.campagne} onChange={(event) => setFilters({ ...filters, campagne: event.target.value })}>
+                  <option value="">Toutes</option>
+                  {campaigns.map((item) => <option key={item.id} value={item.id}>{item.nom}</option>)}
+                </Form.Select>
+              </Form.Group>
+            </div>
+            <div className="col-md-4">
+              <Form.Group controlId="report-card-type">
+                <Form.Label>Type de carte</Form.Label>
+                <Form.Select value={filters.type_carte} onChange={(event) => setFilters({ ...filters, type_carte: event.target.value })}>
+                  <option value="">Tous</option>
+                  {cardTypes.map((item) => <option key={item.id} value={item.id}>{item.nom}</option>)}
+                </Form.Select>
+              </Form.Group>
+            </div>
+            <div className="col-md-4">
+              <Form.Group controlId="report-structure">
+                <Form.Label>Structure</Form.Label>
+                <Form.Select value={filters.structure} onChange={(event) => setFilters({ ...filters, structure: event.target.value })}>
+                  <option value="">Toutes</option>
+                  {structures.map((item) => <option key={item.id} value={item.id}>{item.nom}</option>)}
+                </Form.Select>
+              </Form.Group>
+            </div>
+            <div className="col-md-4">
+              <Form.Group controlId="report-status">
+                <Form.Label>Validation</Form.Label>
+                <Form.Select value={filters.statut} onChange={(event) => setFilters({ ...filters, statut: event.target.value })}>
+                  <option value="">Tous les statuts</option>
+                  <option value="VALIDEE">Validée</option>
+                  <option value="EN_ATTENTE_VALIDATION">En attente</option>
+                  <option value="A_CORRIGER">À corriger</option>
+                  <option value="REFUSEE">Rejetée</option>
+                </Form.Select>
+              </Form.Group>
+            </div>
+            <div className="col-md-4">
+              <Form.Group controlId="report-source">
+                <Form.Label>Source</Form.Label>
+                <Form.Select value={filters.source} onChange={(event) => setFilters({ ...filters, source: event.target.value })}>
+                  <option value="">Toutes</option>
+                  <option value="WEB_PUBLIC">Web</option>
+                  <option value="MOBILE">Mobile</option>
+                  <option value="AGENT">Agent</option>
+                  <option value="ADMINISTRATION">Administration</option>
+                </Form.Select>
+              </Form.Group>
+            </div>
+            <div className="col-md-4">
+              <Form.Group controlId="report-agent">
+                <Form.Label>Agent</Form.Label>
+                <Form.Select value={filters.agent} onChange={(event) => setFilters({ ...filters, agent: event.target.value })}>
+                  <option value="">Tous</option>
+                  {agents.map((agent) => <option key={agent.id} value={agent.id}>{[agent.first_name, agent.last_name].filter(Boolean).join(' ') || agent.email}</option>)}
+                </Form.Select>
+              </Form.Group>
+            </div>
+            <div className="col-md-4">
+              <Form.Group controlId="report-start-date">
+                <Form.Label>Du</Form.Label>
+                <Form.Control type="date" value={filters.date_debut} onChange={(event) => setFilters({ ...filters, date_debut: event.target.value })} />
+              </Form.Group>
+            </div>
+            <div className="col-md-4">
+              <Form.Group controlId="report-end-date">
+                <Form.Label>Au</Form.Label>
+                <Form.Control type="date" min={filters.date_debut || undefined} value={filters.date_fin} onChange={(event) => setFilters({ ...filters, date_fin: event.target.value })} />
+              </Form.Group>
+            </div>
+            <div className="col-md-4 d-flex align-items-end">
+              <Button onClick={() => setRefresh((current) => current + 1)} variant="outline-secondary">Actualiser les rapports</Button>
+            </div>
+          </div>
+        </Card.Body>
+      </Card>
+      {loading ? <div className="text-center p-5"><Spinner animation="border" /></div> : data && (
+        <>
+          <div className="row g-3 mb-4">
+            {metrics.map((metric) => (
+              <div className="col-6 col-xl-3" key={metric.label}>
+                <Card className="h-100"><Card.Body>
+                  <div className="small text-secondary">{metric.label}</div>
+                  <div className="h2 text-primary mt-2">{(metric.value ?? 0).toLocaleString('fr-FR')}</div>
+                </Card.Body></Card>
+              </div>
+            ))}
+          </div>
+          <div className="row g-3">
+            {[
+              {
+                title: 'Par campagne',
+                rows: data.recensements_par_campagne.map((item) => [item.campagne__nom ?? 'Sans campagne', item.nombre]),
+              },
+              {
+                title: 'Par type de carte',
+                rows: data.recensements_par_type_carte.map((item) => [item.type_carte__nom, item.nombre]),
+              },
+              {
+                title: 'Par source de collecte',
+                rows: data.recensements_par_source.map((item) => [item.source_collecte, item.nombre]),
+              },
+            ].map((group) => (
+              <div className="col-lg-4" key={group.title}>
+                <Card className="h-100"><Card.Body>
+                  <h2 className="h6">{group.title}</h2>
+                  {group.rows.length === 0 ? <p className="small text-secondary mb-0">Aucune donnée.</p> : group.rows.map(([label, count]) => (
+                    <div className="d-flex justify-content-between border-bottom py-2 small" key={String(label)}>
+                      <span>{label}</span><strong>{Number(count).toLocaleString('fr-FR')}</strong>
+                    </div>
+                  ))}
+                </Card.Body></Card>
+              </div>
+            ))}
+          </div>
+          <Card className="mt-3"><Card.Body>
+            <h2 className="h6">Évolution journalière</h2>
+            <Table responsive size="sm">
+              <thead><tr><th>Date</th><th>Recensements</th></tr></thead>
+              <tbody>
+                {data.evolution_journaliere.length === 0
+                  ? <tr><td className="text-secondary" colSpan={2}>Aucune donnée sur la période.</td></tr>
+                  : data.evolution_journaliere.map((item) => <tr key={item.date_demande}><td>{item.date_demande}</td><td>{item.nombre}</td></tr>)}
+              </tbody>
+            </Table>
+          </Card.Body></Card>
+        </>
+      )}
+    </section>
+  )
+}
+
 function DataOperationsPanel({ role }: { role: UserRole }) {
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [cardTypes, setCardTypes] = useState<CampaignCardType[]>([])
   const [exports, setExports] = useState<ExportRecord[]>([])
+  const [profiles, setProfiles] = useState<ExportProfile[]>([])
   const [imports, setImports] = useState<ImportHistory[]>([])
   const [format, setFormat] = useState('CSV')
   const [campaign, setCampaign] = useState('')
   const [cardType, setCardType] = useState('')
+  const [profile, setProfile] = useState('')
+  const [profileName, setProfileName] = useState('')
+  const [includeUnvalidated, setIncludeUnvalidated] = useState(false)
+  const [previewExport, setPreviewExport] = useState<ExportPreview | null>(null)
+  const [selectedFields, setSelectedFields] = useState<{ code: string; libelle: string }[]>([
+    { code: 'identifiant_interne', libelle: 'Identifiant personne' },
+    { code: 'matricule', libelle: 'Matricule' },
+    { code: 'nom', libelle: 'Nom' },
+    { code: 'prenoms', libelle: 'Prénoms' },
+    { code: 'type_carte', libelle: 'Type de carte' },
+    { code: 'numero_carte', libelle: 'Numéro' },
+    { code: 'statut', libelle: 'Statut' },
+  ])
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [loading, setLoading] = useState(true)
@@ -200,15 +450,17 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
       fetchAll<Campaign>('/campagnes/'),
       fetchAll<CampaignCardType>('/types-cartes/'),
       fetchAll<ExportRecord>('/exports/historique/'),
+      fetchAll<ExportProfile>('/exports/profils/'),
       canImport
         ? apiRequest<ImportHistory[]>('/importations/personnes/').then((items) => items ?? [])
         : Promise.resolve([] as ImportHistory[]),
     ])
-      .then(([campaignItems, cardTypeItems, exportItems, importItems]) => {
+      .then(([campaignItems, cardTypeItems, exportItems, profileItems, importItems]) => {
         if (active) {
           setCampaigns(campaignItems)
           setCardTypes(cardTypeItems)
           setExports(exportItems)
+          setProfiles(profileItems)
           if (canImport) setImports(importItems)
           setError(null)
         }
@@ -225,6 +477,8 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
     const params = new URLSearchParams({ format })
     if (campaign) params.set('campagne', campaign)
     if (cardType) params.set('type_carte', cardType)
+    if (profile) params.set('profil', profile)
+    if (includeUnvalidated) params.set('inclure_non_valides', 'true')
     try {
       await downloadApiFile(`/exports/attributions/?${params}`)
       setSuccess('Export téléchargé.')
@@ -233,6 +487,66 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
       setError(apiErrorMessage(exportError))
     } finally {
       setWorking(false)
+    }
+  }
+
+  async function loadExportPreview() {
+    setWorking(true)
+    setError(null)
+    const params = new URLSearchParams()
+    if (campaign) params.set('campagne', campaign)
+    if (cardType) params.set('type_carte', cardType)
+    if (includeUnvalidated) params.set('inclure_non_valides', 'true')
+    try {
+      setPreviewExport(requireData(await apiRequest<ExportPreview>(
+        `/exports/apercu/?${params}`,
+      )))
+    } catch (previewError) {
+      setError(apiErrorMessage(previewError))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function saveExportProfile() {
+    if (!profileName.trim()) {
+      setError('Saisissez un nom pour le profil.')
+      return
+    }
+    if (selectedFields.length === 0) {
+      setError('Sélectionnez au moins un champ.')
+      return
+    }
+    setWorking(true)
+    setError(null)
+    try {
+      const saved = requireData(await apiRequest<ExportProfile>('/exports/profils/', {
+        method: 'POST',
+        body: JSON.stringify({
+          nom: profileName.trim(),
+          type_carte: cardType ? Number(cardType) : null,
+          format_fichier: format,
+          champs: selectedFields,
+        }),
+      }))
+      setProfiles((current) => [...current, saved])
+      setProfile(String(saved.id))
+      setProfileName('')
+      setSuccess('Profil d’export enregistré.')
+    } catch (saveError) {
+      setError(apiErrorMessage(saveError))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  function chooseProfile(value: string) {
+    setProfile(value)
+    const selected = profiles.find((item) => item.id === Number(value))
+    if (selected) {
+      setSelectedFields(selected.champs.map((field) => ({ ...field })))
+      setFormat(selected.format_fichier)
+      setCardType(selected.type_carte ? String(selected.type_carte) : '')
     }
   }
 
@@ -291,7 +605,7 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                 <Card.Body>
                   <h2 className="h6 mb-3">Exporter les attributions</h2>
                   <div className="row g-3">
-                    <div className="col-sm-4">
+                    <div className="col-sm-3">
                       <Form.Group controlId="export-format">
                         <Form.Label>Format</Form.Label>
                         <Form.Select onChange={(event) => setFormat(event.target.value)} value={format}>
@@ -299,7 +613,7 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                         </Form.Select>
                       </Form.Group>
                     </div>
-                    <div className="col-sm-4">
+                    <div className="col-sm-3">
                       <Form.Group controlId="export-campaign">
                         <Form.Label>Campagne</Form.Label>
                         <Form.Select onChange={(event) => setCampaign(event.target.value)} value={campaign}>
@@ -308,7 +622,7 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                         </Form.Select>
                       </Form.Group>
                     </div>
-                    <div className="col-sm-4">
+                    <div className="col-sm-3">
                       <Form.Group controlId="export-card-type">
                         <Form.Label>Type de carte</Form.Label>
                         <Form.Select onChange={(event) => setCardType(event.target.value)} value={cardType}>
@@ -317,10 +631,148 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                         </Form.Select>
                       </Form.Group>
                     </div>
+                    <div className="col-sm-3">
+                      <Form.Group controlId="export-profile">
+                        <Form.Label>Profil</Form.Label>
+                        <Form.Select onChange={(event) => chooseProfile(event.target.value)} value={profile}>
+                          <option value="">Champs personnalisés</option>
+                          {profiles.map((item) => <option key={item.id} value={item.id}>{item.nom}</option>)}
+                        </Form.Select>
+                      </Form.Group>
+                    </div>
                   </div>
-                  <Button className="mt-3" disabled={working} onClick={() => void exportData()}>
+                  <div className="mt-3 rounded border p-3">
+                    <div className="d-flex justify-content-between align-items-center gap-2">
+                      <strong className="small">Colonnes de l’export</strong>
+                      <span className="small text-secondary">{selectedFields.length} sélectionnée(s)</span>
+                    </div>
+                    <div className="row mt-2">
+                      {[
+                        { code: 'reference', libelle: 'Référence' },
+                        { code: 'identifiant_interne', libelle: 'Identifiant personne' },
+                        { code: 'matricule', libelle: 'Matricule' },
+                        { code: 'nom', libelle: 'Nom' },
+                        { code: 'prenoms', libelle: 'Prénoms' },
+                        { code: 'type_carte', libelle: 'Type de carte' },
+                        { code: 'numero_carte', libelle: 'Numéro' },
+                        { code: 'statut', libelle: 'Statut' },
+                        { code: 'date_debut_validite', libelle: 'Début validité' },
+                        { code: 'date_fin_validite', libelle: 'Fin validité' },
+                        { code: 'photo', libelle: 'Photo' },
+                        ...(cardTypes.find((item) => item.id === Number(cardType))?.champs
+                          .filter((field) => field.actif && field.visible_export)
+                          .map((field: CardField) => ({
+                            code: `champ:${field.code}`,
+                            libelle: field.libelle,
+                          })) ?? []),
+                      ].map((field) => {
+                        const checked = selectedFields.some((item) => item.code === field.code)
+                        return (
+                          <div className="col-6 col-md-4" key={field.code}>
+                            <Form.Check
+                              checked={checked}
+                              id={`export-field-${field.code}`}
+                              label={field.libelle}
+                              onChange={(event) => setSelectedFields((current) =>
+                                event.target.checked
+                                  ? [...current, field]
+                                  : current.filter((item) => item.code !== field.code),
+                              )}
+                            />
+                          </div>
+                        )
+                      })}
+                    </div>
+                    {selectedFields.map((field, index) => (
+                      <div className="d-flex align-items-center gap-2 mt-2" key={field.code}>
+                        <Form.Control
+                          aria-label={`Nom de colonne ${field.code}`}
+                          onChange={(event) => setSelectedFields((current) => current.map((item) =>
+                            item.code === field.code ? { ...item, libelle: event.target.value } : item,
+                          ))}
+                          size="sm"
+                          value={field.libelle}
+                        />
+                        <Button
+                          aria-label={`Déplacer ${field.libelle} vers le haut`}
+                          disabled={index === 0}
+                          onClick={() => setSelectedFields((current) => {
+                            const next = [...current]
+                            ;[next[index - 1], next[index]] = [next[index], next[index - 1]]
+                            return next
+                          })}
+                          size="sm"
+                          variant="outline-secondary"
+                        >
+                          ↑
+                        </Button>
+                        <Button
+                          aria-label={`Déplacer ${field.libelle} vers le bas`}
+                          disabled={index === selectedFields.length - 1}
+                          onClick={() => setSelectedFields((current) => {
+                            const next = [...current]
+                            ;[next[index], next[index + 1]] = [next[index + 1], next[index]]
+                            return next
+                          })}
+                          size="sm"
+                          variant="outline-secondary"
+                        >
+                          ↓
+                        </Button>
+                      </div>
+                    ))}
+                    <div className="row align-items-end g-2 mt-2">
+                      <div className="col-md-8">
+                        <Form.Group controlId="export-profile-name">
+                          <Form.Label>Enregistrer les colonnes comme profil</Form.Label>
+                          <Form.Control
+                            maxLength={100}
+                            onChange={(event) => setProfileName(event.target.value)}
+                            placeholder="Ex. Carte étudiante - impression"
+                            value={profileName}
+                          />
+                        </Form.Group>
+                      </div>
+                      <div className="col-md-4">
+                        <Button disabled={working || !profileName.trim() || !selectedFields.length} onClick={() => void saveExportProfile()} size="sm" variant="outline-primary">
+                          Enregistrer le profil
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                  <Form.Check
+                    className="mt-3"
+                    checked={includeUnvalidated}
+                    id="export-include-unvalidated"
+                    label="Inclure les dossiers non validés (dérogation)"
+                    onChange={(event) => setIncludeUnvalidated(event.target.checked)}
+                  />
+                  {includeUnvalidated && <Alert className="mt-2 mb-0" variant="warning">Les dossiers non validés seront inclus dans ce fichier.</Alert>}
+                  <Button className="mt-3 me-2" disabled={working} onClick={() => void loadExportPreview()} variant="outline-primary">
+                    Aperçu des données
+                  </Button>
+                  <Button className="mt-3" disabled={working || selectedFields.length === 0} onClick={() => void exportData()}>
                     {working ? <Spinner animation="border" size="sm" /> : <><i aria-hidden="true" className="bi bi-download me-2" />Télécharger l’export</>}
                   </Button>
+                  {previewExport && (
+                    <div className="row g-2 mt-2">
+                      {[
+                        ['Personnes sélectionnées', previewExport.nombre_selectionne],
+                        ['Dossiers validés', previewExport.nombre_dossiers_valides],
+                        ['Photos disponibles', previewExport.photographies_disponibles],
+                        ['Photos manquantes', previewExport.photographies_manquantes],
+                        ['Dossiers incomplets', previewExport.dossiers_incomplets],
+                        ['Doublons potentiels', previewExport.doublons_potentiels],
+                      ].map(([label, count]) => (
+                        <div className="col-6 col-md-4" key={label}>
+                          <div className="rounded border p-2 small">
+                            <span className="text-secondary">{label}</span>
+                            <strong className="d-block">{Number(count).toLocaleString('fr-FR')}</strong>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <h3 className="h6 mt-4">Historique des exports</h3>
                   <Table responsive size="sm">
                     <thead><tr><th>Référence</th><th>Format</th><th>Lignes</th><th>Date</th></tr></thead>
@@ -489,6 +941,87 @@ function UserModal({
   )
 }
 
+function ResetPasswordModal({
+  user,
+  onHide,
+  onSaved,
+}: {
+  user: AuthUser
+  onHide: () => void
+  onSaved: () => void
+}) {
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (password !== confirmation) {
+      setError('Les deux mots de passe ne correspondent pas.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      requireData(await apiRequest(`/users/${user.id}/reset-password/`, {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      }))
+      onSaved()
+    } catch (saveError) {
+      setError(apiErrorMessage(saveError))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal onHide={onHide} show>
+      <Form onSubmit={submit}>
+        <Modal.Header closeButton>
+          <Modal.Title>Réinitialiser le mot de passe</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {error && <Alert variant="danger">{error}</Alert>}
+          <p>
+            Compte concerné : <strong>{user.email}</strong>. Choisissez un mot de passe temporaire
+            et transmettez-le à l’utilisateur par un canal distinct.
+          </p>
+          <Form.Group className="mb-3" controlId="reset-user-password">
+            <Form.Label>Nouveau mot de passe temporaire *</Form.Label>
+            <Form.Control
+              autoComplete="new-password"
+              minLength={10}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+              type="password"
+              value={password}
+            />
+          </Form.Group>
+          <Form.Group controlId="reset-user-password-confirmation">
+            <Form.Label>Confirmer le mot de passe *</Form.Label>
+            <Form.Control
+              autoComplete="new-password"
+              minLength={10}
+              onChange={(event) => setConfirmation(event.target.value)}
+              required
+              type="password"
+              value={confirmation}
+            />
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button onClick={onHide} variant="outline-secondary">Annuler</Button>
+          <Button disabled={saving} type="submit">
+            {saving ? <Spinner animation="border" size="sm" /> : 'Réinitialiser'}
+          </Button>
+        </Modal.Footer>
+      </Form>
+    </Modal>
+  )
+}
+
 function ParameterModal({ item, onHide, onSaved }: { item: SystemParameter | null; onHide: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({ cle: item?.cle ?? '', description: item?.description ?? '', valeur: JSON.stringify(item?.valeur ?? {}, null, 2) })
   const [saving, setSaving] = useState(false)
@@ -537,6 +1070,7 @@ function AdministrationPanel({ role }: { role: UserRole }) {
   const [refresh, setRefresh] = useState(0)
   const [userModal, setUserModal] = useState(false)
   const [editingUser, setEditingUser] = useState<AuthUser | null>(null)
+  const [resettingUser, setResettingUser] = useState<AuthUser | null>(null)
   const [parameterModal, setParameterModal] = useState(false)
   const [parameterToEdit, setParameterToEdit] = useState<SystemParameter | null>(null)
   const canManageUsers = role === 'SUPER_ADMIN'
@@ -599,7 +1133,7 @@ function AdministrationPanel({ role }: { role: UserRole }) {
               <div className="reference-table-wrap">
                 <Table className="reference-table" hover responsive>
                   <thead><tr><th>Compte</th><th>Rôle</th><th>Statut</th><th /></tr></thead>
-                  <tbody>{users.map((user) => <tr key={user.id}><td><div className="table-primary-text">{[user.first_name, user.last_name].filter(Boolean).join(' ') || user.email}</div><div className="table-secondary-text">{user.email}</div></td><td>{user.role}</td><td>{user.account_status}</td><td className="text-end"><div className="d-flex justify-content-end gap-2"><Button aria-label={`Modifier le compte ${user.email}`} onClick={() => { setEditingUser(user); setUserModal(true) }} size="sm" variant="outline-secondary"><i aria-hidden="true" className="bi bi-pencil" /></Button>{user.account_status !== 'DISABLED' && <Button onClick={() => void disableUser(user)} size="sm" variant="outline-danger">Désactiver</Button>}</div></td></tr>)}</tbody>
+                  <tbody>{users.map((user) => <tr key={user.id}><td><div className="table-primary-text">{[user.first_name, user.last_name].filter(Boolean).join(' ') || user.email}</div><div className="table-secondary-text">{user.email}</div></td><td>{user.role}</td><td>{user.account_status}</td><td className="text-end"><div className="d-flex justify-content-end gap-2"><Button aria-label={`Modifier le compte ${user.email}`} onClick={() => { setEditingUser(user); setUserModal(true) }} size="sm" variant="outline-secondary"><i aria-hidden="true" className="bi bi-pencil" /></Button><Button aria-label={`Réinitialiser le mot de passe de ${user.email}`} onClick={() => setResettingUser(user)} size="sm" variant="outline-primary"><i aria-hidden="true" className="bi bi-key" /></Button>{user.account_status !== 'DISABLED' && <Button onClick={() => void disableUser(user)} size="sm" variant="outline-danger">Désactiver</Button>}</div></td></tr>)}</tbody>
                 </Table>
               </div>
             </div>
@@ -630,36 +1164,59 @@ function AdministrationPanel({ role }: { role: UserRole }) {
         </>
       )}
       {userModal && <UserModal item={editingUser} onHide={() => { setUserModal(false); setEditingUser(null) }} onSaved={() => saved(editingUser ? 'Compte mis à jour.' : 'Compte créé.')} />}
+      {resettingUser && (
+        <ResetPasswordModal
+          onHide={() => setResettingUser(null)}
+          onSaved={() => {
+            setResettingUser(null)
+            saved('Mot de passe réinitialisé. Transmettez le mot de passe temporaire par un canal sécurisé.')
+          }}
+          user={resettingUser}
+        />
+      )}
       {parameterModal && <ParameterModal item={parameterToEdit} onHide={() => setParameterModal(false)} onSaved={() => saved('Paramètre enregistré.')} />}
     </section>
   )
 }
 
-export function PilotagePage() {
+export function PilotagePage({ initialTab }: { initialTab?: 'tableau' | 'donnees' | 'notifications' | 'administration' | 'rapports' } = {}) {
   const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
   const currentRole = user?.role ?? 'AGENT'
-  const activeTab = searchParams.get('onglet') ?? 'tableau'
-  const allowedTabs = ['tableau', 'donnees', 'notifications', 'administration']
+  const activeTab = searchParams.get('onglet') ?? initialTab ?? 'tableau'
+  const allowedTabs = ['tableau', 'donnees', 'notifications', 'administration', 'rapports']
   const selectedTab = allowedTabs.includes(activeTab) ? activeTab : 'tableau'
+  const standaloneTitle = initialTab === 'donnees'
+    ? 'Exportations'
+    : initialTab === 'tableau' || initialTab === 'rapports'
+      ? 'Rapports'
+      : 'Pilotage et administration'
+  const standaloneDescription = initialTab === 'donnees'
+    ? 'Préparez les données et photographies destinées à l’impression des cartes.'
+    : initialTab === 'tableau'
+      ? 'Consultez les statistiques détaillées à partir des données centralisées.'
+      : 'Suivez l’activité, consultez les rapports, gérez les imports et exports, les notifications et l’administration.'
 
   return (
     <div className="page-content">
       <PageHeading
-        description="Suivez l’activité, consultez les rapports, gérez les imports et exports, les notifications et l’administration."
-        title="Pilotage et administration"
+        description={standaloneDescription}
+        title={standaloneTitle}
       />
-      <Nav activeKey={selectedTab} className="reference-tabs" onSelect={(key) => setSearchParams(key === 'tableau' ? {} : { onglet: key ?? 'tableau' })} variant="tabs">
-        <Nav.Item><Nav.Link eventKey="tableau">Tableau de bord</Nav.Link></Nav.Item>
-        <Nav.Item><Nav.Link eventKey="donnees">Imports et exports</Nav.Link></Nav.Item>
-        <Nav.Item><Nav.Link eventKey="notifications">Notifications</Nav.Link></Nav.Item>
-        {['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_PRODUCTION'].includes(currentRole) && <Nav.Item><Nav.Link eventKey="administration">Administration</Nav.Link></Nav.Item>}
-      </Nav>
+      {!initialTab && (
+        <Nav activeKey={selectedTab} className="reference-tabs" onSelect={(key) => setSearchParams(key === 'tableau' ? {} : { onglet: key ?? 'tableau' })} variant="tabs">
+          <Nav.Item><Nav.Link eventKey="tableau">Tableau de bord</Nav.Link></Nav.Item>
+          <Nav.Item><Nav.Link eventKey="donnees">Imports et exports</Nav.Link></Nav.Item>
+          <Nav.Item><Nav.Link eventKey="notifications">Notifications</Nav.Link></Nav.Item>
+          {['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_PRODUCTION'].includes(currentRole) && <Nav.Item><Nav.Link eventKey="administration">Administration</Nav.Link></Nav.Item>}
+        </Nav>
+      )}
       <div className="reference-tab-content">
         {selectedTab === 'donnees' ? <DataOperationsPanel role={currentRole} />
           : selectedTab === 'notifications' ? <NotificationsPanel />
             : selectedTab === 'administration' ? <AdministrationPanel role={currentRole} />
-              : <DashboardPanel />}
+              : selectedTab === 'rapports' ? <ReportsPanel />
+                : <DashboardPanel />}
       </div>
     </div>
   )

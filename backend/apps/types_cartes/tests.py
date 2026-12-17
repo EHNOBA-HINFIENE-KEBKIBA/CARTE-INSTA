@@ -100,3 +100,33 @@ class TypesCartesApiTests(APITestCase):
 
         type_carte.refresh_from_db()
         self.assertFalse(type_carte.actif)
+
+    def test_categorie_et_champs_de_choix(self):
+        reponse = self.client.post(
+            reverse("type-carte-list"),
+            {
+                "nom": "Carte de club",
+                "code": "CARTE_CLUB_V2",
+                "categorie": "CLUB",
+                "champs": [
+                    {
+                        "libelle": "Fonction",
+                        "code": "fonction",
+                        "type_champ": "CHOIX_UNIQUE",
+                        "obligatoire": True,
+                        "options": ["Président", "Secrétaire", "Membre"],
+                    },
+                    {
+                        "libelle": "Compétences",
+                        "code": "competences",
+                        "type_champ": "CHOIX_MULTIPLE",
+                        "options": ["Communication", "Technique"],
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(reponse.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(reponse.data["categorie"], "CLUB")
+        self.assertEqual(reponse.data["configuration_version"], 1)

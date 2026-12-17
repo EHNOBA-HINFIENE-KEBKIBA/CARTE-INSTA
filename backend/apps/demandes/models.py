@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 from uuid import uuid4
+from hashlib import sha256
 
 from apps.campagnes.models import Campagne
 from apps.personnes.models import Personne
@@ -39,6 +40,12 @@ class DemandeCarte(models.Model):
         ANNULEE = "ANNULEE", "Annulée"
         CONVERTIE = "CONVERTIE", "Convertie en attribution"
 
+    class SourceCollecte(models.TextChoices):
+        AGENT = "AGENT", "Agent"
+        MOBILE = "MOBILE", "Application mobile"
+        WEB_PUBLIC = "WEB_PUBLIC", "Formulaire public"
+        ADMINISTRATION = "ADMINISTRATION", "Administration"
+
     reference = models.CharField(max_length=50, unique=True, editable=False)
     personne = models.ForeignKey(
         Personne,
@@ -62,7 +69,14 @@ class DemandeCarte(models.Model):
     agent_responsable = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
+        blank=True,
+        null=True,
         related_name="demandes_responsables",
+    )
+    source_collecte = models.CharField(
+        max_length=20,
+        choices=SourceCollecte.choices,
+        default=SourceCollecte.AGENT,
     )
     informations_specifiques = models.JSONField(default=dict, blank=True)
     statut = models.CharField(
@@ -96,3 +110,38 @@ class DocumentDemande(models.Model):
     fichier = models.FileField(upload_to="documents/demandes/")
     libelle = models.CharField(max_length=150)
     ajoute_le = models.DateTimeField(auto_now_add=True)
+
+
+class SoumissionPublique(models.Model):
+    campagne = models.ForeignKey(
+        Campagne,
+        on_delete=models.PROTECT,
+        related_name="soumissions_publiques",
+    )
+    demande = models.OneToOneField(
+        DemandeCarte,
+        on_delete=models.PROTECT,
+        blank=True,
+        null=True,
+        related_name="soumission_publique",
+    )
+    cle_idempotence = models.UUIDField()
+    empreinte_identite = models.CharField(max_length=64)
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("campagne", "cle_idempotence"),
+                name="unicite_cle_soumission_publique",
+            ),
+            models.UniqueConstraint(
+                fields=("campagne", "empreinte_identite"),
+                name="unicite_identite_soumission_publique",
+            ),
+        ]
+
+    @staticmethod
+    def empreinte_pour_identifiant(identifiant):
+        normalise = " ".join(identifiant.strip().casefold().split())
+        return sha256(normalise.encode("utf-8")).hexdigest()

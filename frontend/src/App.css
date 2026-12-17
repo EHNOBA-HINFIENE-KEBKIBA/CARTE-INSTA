@@ -359,6 +359,133 @@
   color: var(--insta-navy);
 }
 
+.dashboard-section-heading {
+  margin-top: 32px;
+}
+
+.dashboard-section-heading > a {
+  color: var(--insta-blue);
+}
+
+.dashboard-setup-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 16px;
+}
+
+.dashboard-setup-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 7px 11px;
+  color: var(--insta-blue);
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+  background: #fff;
+  border: 1px solid #dce8e8;
+  border-radius: 7px;
+}
+
+.dashboard-setup-links a:hover {
+  border-color: var(--insta-teal);
+}
+
+.dashboard-metric-card,
+.dashboard-step-card {
+  border: 1px solid var(--insta-border);
+  border-radius: 12px;
+}
+
+.dashboard-metric-card .card-body {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  column-gap: 13px;
+  padding: 19px;
+}
+
+.dashboard-metric-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  grid-row: span 2;
+  place-items: center;
+  color: var(--insta-blue);
+  font-size: 18px;
+  background: #eaf4f3;
+  border-radius: 11px;
+}
+
+.dashboard-metric-value {
+  min-height: 26px;
+  color: var(--insta-navy);
+  font-size: 23px;
+  font-weight: 750;
+  line-height: 1.15;
+}
+
+.dashboard-metric-label {
+  margin-top: 3px;
+  color: var(--insta-muted);
+  font-size: 11px;
+}
+
+.dashboard-step-card {
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.dashboard-step-card:hover {
+  border-color: #b7d8d5;
+  transform: translateY(-2px);
+}
+
+.dashboard-step-card .card-body {
+  padding: 17px;
+}
+
+.dashboard-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 15px;
+  color: var(--insta-teal);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.dashboard-step-top .bi {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: var(--insta-blue);
+  font-size: 16px;
+  background: #eaf4f3;
+  border-radius: 10px;
+}
+
+.dashboard-step-card h3 {
+  margin: 0 0 7px;
+  color: var(--insta-navy);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dashboard-step-card p {
+  min-height: 36px;
+  margin: 0;
+  color: var(--insta-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.dashboard-step-card .module-card-link {
+  margin-top: 13px;
+}
+
 .reference-toolbar {
   display: flex;
   align-items: center;
@@ -747,6 +874,208 @@
   padding: 22px 16px;
 }
 
+.public-page {
+  min-height: 100vh;
+  padding: 20px 24px 12px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgb(23 166 154 / 8%), transparent 42%),
+    var(--insta-background);
+}
+
+.public-page-header {
+  display: flex;
+  width: min(100%, 980px);
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 auto 34px;
+}
+
+.public-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.public-brand-title {
+  color: var(--insta-navy);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.public-brand-subtitle {
+  margin-top: 2px;
+  color: var(--insta-muted);
+  font-size: 11px;
+}
+
+.public-form-container {
+  width: min(100%, 840px);
+  margin: 0 auto;
+}
+
+.public-intro {
+  margin-bottom: 20px;
+}
+
+.public-intro h1 {
+  margin: 9px 0;
+  color: var(--insta-navy);
+  font-size: clamp(24px, 4vw, 34px);
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+
+.public-intro p {
+  max-width: 700px;
+  margin: 0 0 12px;
+  color: var(--insta-muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.public-deadline {
+  margin-top: 12px;
+  color: #60737a;
+  font-size: 12px;
+}
+
+.public-form-card {
+  border: 1px solid var(--insta-border);
+  border-radius: 14px;
+  box-shadow: 0 12px 35px rgb(22 43 73 / 5%);
+}
+
+.public-form-card > .card-body {
+  padding: 28px;
+}
+
+.public-form-section + .public-form-section {
+  padding-top: 25px;
+  margin-top: 24px;
+  border-top: 1px solid var(--insta-border);
+}
+
+.public-section-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 19px;
+}
+
+.public-section-heading > span {
+  display: grid;
+  width: 31px;
+  height: 31px;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--insta-blue);
+  font-size: 10px;
+  font-weight: 750;
+  background: #eaf4f3;
+  border-radius: 9px;
+}
+
+.public-section-heading h2 {
+  margin: 0 0 4px;
+  color: var(--insta-navy);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.public-section-heading p {
+  margin: 0;
+  color: var(--insta-muted);
+  font-size: 11px;
+}
+
+.public-form-card .form-label {
+  color: #34445a;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.public-form-card .form-control,
+.public-form-card .form-select {
+  min-height: 42px;
+  border-color: #dce5e7;
+  font-size: 13px;
+}
+
+.public-form-card textarea.form-control {
+  min-height: 96px;
+}
+
+.public-submit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding-top: 24px;
+  margin-top: 24px;
+  border-top: 1px solid var(--insta-border);
+}
+
+.public-submit-row p {
+  margin: 0;
+  color: var(--insta-muted);
+  font-size: 11px;
+}
+
+.public-submit-row p .bi {
+  color: var(--insta-teal);
+}
+
+.public-submit-row .btn {
+  min-height: 46px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.public-success-card {
+  text-align: center;
+}
+
+.public-success-icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  margin: 5px auto 15px;
+  place-items: center;
+  color: #16794a;
+  font-size: 24px;
+  background: #e7f6ed;
+  border-radius: 50%;
+}
+
+.public-success-card h2 {
+  color: var(--insta-navy);
+  font-size: 21px;
+  font-weight: 750;
+}
+
+.public-success-card p {
+  color: var(--insta-muted);
+  font-size: 13px;
+}
+
+.public-receipt {
+  display: inline-block;
+  padding: 12px 16px;
+  color: var(--insta-navy);
+  font-size: 13px;
+  background: #f3f7f8;
+  border-radius: 8px;
+}
+
+.public-footer {
+  padding: 25px 0 12px;
+  color: #84919b;
+  font-size: 10px;
+  text-align: center;
+}
+
 @media (max-width: 991.98px) {
   .app-topbar {
     min-height: 68px;
@@ -791,6 +1120,27 @@
 }
 
 @media (max-width: 575.98px) {
+  .public-page {
+    padding: 16px 13px 10px;
+  }
+
+  .public-page-header {
+    margin-bottom: 26px;
+  }
+
+  .public-form-card > .card-body {
+    padding: 18px 15px;
+  }
+
+  .public-submit-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .public-submit-row .btn {
+    width: 100%;
+  }
+
   .brand-mark {
     width: 38px;
     height: 38px;

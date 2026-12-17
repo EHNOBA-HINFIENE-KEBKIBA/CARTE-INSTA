@@ -45,3 +45,39 @@ class EnregistrementExport(models.Model):
         if not self.reference:
             self.reference = f"EXP-{timezone.now():%Y}-{uuid4().hex[:10].upper()}"
         super().save(*args, **kwargs)
+
+
+class ProfilExport(models.Model):
+    utilisateur = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="profils_export",
+    )
+    nom = models.CharField(max_length=100)
+    type_carte = models.ForeignKey(
+        TypeCarte,
+        on_delete=models.CASCADE,
+        blank=True,
+        null=True,
+        related_name="profils_export",
+    )
+    format_fichier = models.CharField(
+        max_length=10,
+        choices=EnregistrementExport.Format.choices,
+        default=EnregistrementExport.Format.XLSX,
+    )
+    champs = models.JSONField(default=list)
+    cree_le = models.DateTimeField(auto_now_add=True)
+    modifie_le = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("nom",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("utilisateur", "nom"),
+                name="unicite_nom_profil_export_utilisateur",
+            ),
+        ]
+
+    def __str__(self):
+        return self.nom

@@ -1,6 +1,47 @@
 from django.db import models
 
 from apps.personnes.models import Personne
+from apps.types_cartes.models import TypeCarte
+
+
+class ModeleStructure(models.Model):
+    class Categorie(models.TextChoices):
+        ETUDIANTE = "ETUDIANTE", "Carte étudiante"
+        CHAMBRE_DELEGUES = "CHAMBRE_DELEGUES", "Chambre des délégués"
+        ADMINISTRATIVE = "ADMINISTRATIVE", "Structure administrative"
+        CLUB_ASSOCIATION = "CLUB_ASSOCIATION", "Club ou association"
+        SIMPLE = "SIMPLE", "Structure simple"
+
+    nom = models.CharField(max_length=150)
+    code = models.CharField(max_length=50, unique=True)
+    categorie = models.CharField(max_length=30, choices=Categorie.choices)
+    description = models.TextField(blank=True)
+    niveaux = models.JSONField(default=list)
+    actif = models.BooleanField(default=True)
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("nom",)
+
+    def __str__(self):
+        return self.nom
+
+
+class ConfigurationStructureType(models.Model):
+    type_carte = models.OneToOneField(
+        TypeCarte,
+        on_delete=models.PROTECT,
+        related_name="configuration_structure",
+    )
+    modele_origine = models.ForeignKey(
+        ModeleStructure,
+        on_delete=models.PROTECT,
+        related_name="configurations",
+    )
+    niveaux_personnalises = models.JSONField(default=list)
+    actif = models.BooleanField(default=True)
+    cree_le = models.DateTimeField(auto_now_add=True)
+    modifie_le = models.DateTimeField(auto_now=True)
 
 
 class Structure(models.Model):
@@ -9,6 +50,7 @@ class Structure(models.Model):
         FACULTE = "FACULTE", "Faculté"
         DEPARTEMENT = "DEPARTEMENT", "Département"
         FILIERE = "FILIERE", "Filière"
+        NIVEAU = "NIVEAU", "Niveau d'étude"
         SERVICE = "SERVICE", "Service"
         DIRECTION = "DIRECTION", "Direction"
         ORGANISATION = "ORGANISATION", "Organisation"
@@ -25,6 +67,20 @@ class Structure(models.Model):
         blank=True,
         null=True,
         related_name="structures_enfants",
+    )
+    type_carte = models.ForeignKey(
+        TypeCarte,
+        on_delete=models.PROTECT,
+        blank=True,
+        null=True,
+        related_name="structures_personnalisees",
+    )
+    modele_origine = models.ForeignKey(
+        ModeleStructure,
+        on_delete=models.PROTECT,
+        blank=True,
+        null=True,
+        related_name="structures_clones",
     )
     active = models.BooleanField(default=True)
     cree_le = models.DateTimeField(auto_now_add=True)

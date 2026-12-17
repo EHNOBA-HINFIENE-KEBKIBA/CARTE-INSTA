@@ -1,1126 +1,965 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   Alert,
   Badge,
   Button,
+  Card,
+  Col,
   Form,
   Modal,
-  Nav,
+  Row,
   Spinner,
-  Table,
 } from 'react-bootstrap'
-import { useSearchParams } from 'react-router-dom'
+
 import { apiRequest } from '../../shared/api/client'
-import { PageHeading } from '../../shared/components/PageHeading'
-import { PaginationControls } from '../../shared/components/PaginationControls'
-import {
-  apiErrorMessage,
-  fetchAll,
-  type PageResult,
-} from './api'
-import {
-  structureTypeLabels,
-  type Appartenance,
-  type Mandate,
-  type MandateStatus,
-  type Person,
-  type Structure,
-  type StructureType,
-} from './types'
+import { fetchAll } from './api'
 
-const pageSize = 25
+/* =========================================================
+   TYPES
+========================================================= */
 
-type ModalCallbacks<T> = {
-  item: T | null
-  onHide: () => void
-  onSaved: () => void
+type StructureType =
+  | 'ETABLISSEMENT'
+  | 'FACULTE'
+  | 'DEPARTEMENT'
+  | 'FILIERE'
+  | 'NIVEAU'
+  | 'SERVICE'
+  | 'DIRECTION'
+  | 'ORGANISATION'
+  | 'CLUB'
+  | 'ASSOCIATION'
+  | 'COMMISSION'
+
+type Structure = {
+  id: number
+  nom: string
+  code: string
+  type_structure: StructureType
+  structure_parente: number | null
+  type_carte: number | null
+  modele_origine: number | null
+  active: boolean
+  cree_le: string
 }
 
-function StructureModal({
-  item,
-  onHide,
-  onSaved,
-  allStructures,
-}: ModalCallbacks<Structure> & { allStructures: Structure[] }) {
-  const [form, setForm] = useState({
-    nom: item?.nom ?? '',
-    code: item?.code ?? '',
-    type_structure: item?.type_structure ?? ('DEPARTEMENT' as StructureType),
-    structure_parente: item?.structure_parente ? String(item.structure_parente) : '',
-    active: item?.active ?? true,
+type StructureLevel = {
+  code: string
+  label: string
+  type_structure: StructureType
+}
+
+type StructureModel = {
+  id: number
+  nom: string
+  code: string
+  categorie:
+    | 'ETUDIANTE'
+    | 'CHAMBRE_DELEGUES'
+    | 'ADMINISTRATIVE'
+    | 'CLUB_ASSOCIATION'
+    | 'SIMPLE'
+  description: string
+  niveaux: StructureLevel[]
+  actif: boolean
+  cree_le: string
+}
+
+type CardType = {
+  id: number
+  nom: string
+  code: string
+  description: string
+  categorie: string
+  configuration_version: number
+  photographie_obligatoire: boolean
+  documents_obligatoires: boolean
+  duree_validite_jours: number | null
+  actif: boolean
+}
+
+type StructureForm = {
+  nom: string
+  code: string
+  type_structure: StructureType
+  structure_parente: string
+  active: boolean
+}
+
+type TreeNode = Structure & {
+  children: TreeNode[]
+}
+
+/* =========================================================
+   CONSTANTES
+========================================================= */
+
+const structureTypeLabels: Record<StructureType, string> = {
+  ETABLISSEMENT: 'Établissement',
+  FACULTE: 'Faculté',
+  DEPARTEMENT: 'Département',
+  FILIERE: 'Filière',
+  NIVEAU: 'Niveau',
+  SERVICE: 'Service',
+  DIRECTION: 'Direction',
+  ORGANISATION: 'Organisation',
+  CLUB: 'Club',
+  ASSOCIATION: 'Association',
+  COMMISSION: 'Commission',
+}
+
+const emptyForm: StructureForm = {
+  nom: '',
+  code: '',
+  type_structure: 'DEPARTEMENT',
+  structure_parente: '',
+  active: true,
+}
+
+/* =========================================================
+   OUTILS
+========================================================= */
+
+function buildTree(structures: Structure[]): TreeNode[] {
+  const nodes = new Map<number, TreeNode>()
+
+  structures.forEach((structure) => {
+    nodes.set(structure.id, {
+      ...structure,
+      children: [],
+    })
   })
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSaving(true)
-    setError(null)
-    try {
-      const { structure_parente, ...values } = form
-      await apiRequest(
-        item ? `/structures/${item.id}/` : '/structures/',
-        {
-          method: item ? 'PATCH' : 'POST',
-          body: JSON.stringify({
-            ...values,
-            structure_parente: structure_parente ? Number(structure_parente) : null,
-          }),
-        },
-      )
-      onSaved()
-    } catch (saveError) {
-      setError(apiErrorMessage(saveError))
-    } finally {
-      setSaving(false)
+  const roots: TreeNode[] = []
+
+  nodes.forEach((node) => {
+    const parent = node.structure_parente
+      ? nodes.get(node.structure_parente)
+      : undefined
+
+    if (parent) {
+      parent.children.push(node)
+    } else {
+      roots.push(node)
     }
+  })
+
+  const sortNodes = (items: TreeNode[]) => {
+    items.sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+    items.forEach((item) => sortNodes(item.children))
   }
 
-  return (
-    <Modal onHide={onHide} show>
-      <Form onSubmit={submit}>
-        <Modal.Header closeButton>
-          <Modal.Title>{item ? 'Modifier la structure' : 'Nouvelle structure'}</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          {error && <Alert variant="danger">{error}</Alert>}
-          <Form.Group className="mb-3" controlId="structure-nom">
-            <Form.Label>Nom *</Form.Label>
-            <Form.Control
-              autoFocus
-              maxLength={150}
-              onChange={(event) => setForm({ ...form, nom: event.target.value })}
-              required
-              value={form.nom}
-            />
-          </Form.Group>
-          <div className="row g-3">
-            <div className="col-md-6">
-              <Form.Group controlId="structure-code">
-                <Form.Label>Code unique *</Form.Label>
-                <Form.Control
-                  maxLength={50}
-                  onChange={(event) => setForm({ ...form, code: event.target.value })}
-                  required
-                  value={form.code}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-md-6">
-              <Form.Group controlId="structure-type">
-                <Form.Label>Type *</Form.Label>
-                <Form.Select
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      type_structure: event.target.value as StructureType,
-                    })
-                  }
-                  value={form.type_structure}
-                >
-                  {Object.entries(structureTypeLabels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </Form.Select>
-              </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Group controlId="structure-parent">
-                <Form.Label>Structure parente</Form.Label>
-                <Form.Select
-                  onChange={(event) =>
-                    setForm({ ...form, structure_parente: event.target.value })
-                  }
-                  value={form.structure_parente}
-                >
-                  <option value="">Aucune</option>
-                  {allStructures
-                    .filter((structure) => structure.id !== item?.id)
-                    .map((structure) => (
-                      <option key={structure.id} value={structure.id}>
-                        {structure.nom} ({structure.code})
-                      </option>
-                    ))}
-                </Form.Select>
-              </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Check
-                checked={form.active}
-                id="structure-active"
-                label="Structure active"
-                onChange={(event) => setForm({ ...form, active: event.target.checked })}
-              />
-            </div>
-          </div>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button onClick={onHide} variant="outline-secondary">
-            Annuler
-          </Button>
-          <Button disabled={saving} type="submit">
-            {saving ? <Spinner animation="border" size="sm" /> : 'Enregistrer'}
-          </Button>
-        </Modal.Footer>
-      </Form>
-    </Modal>
-  )
+  sortNodes(roots)
+
+  return roots
 }
 
-function StructuresPanel() {
-  const [structures, setStructures] = useState<Structure[]>([])
-  const [allStructures, setAllStructures] = useState<Structure[]>([])
-  const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [item, setItem] = useState<Structure | null>(null)
-  const [modalOpen, setModalOpen] = useState(false)
-  const [refresh, setRefresh] = useState(0)
-  const [success, setSuccess] = useState<string | null>(null)
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return 'Une erreur inattendue est survenue.'
+}
 
-  useEffect(() => {
-    let active = true
-    const params = new URLSearchParams({ page: String(page) })
-    if (search) {
-      params.set('recherche', search)
-    }
-    const query = params.size ? `?${params}` : ''
-    Promise.all([
-      apiRequest<PageResult<Structure>>(`/structures/${query}`),
-      fetchAll<Structure>('/structures/'),
-    ])
-      .then(([response, all]) => {
-        if (!response) throw new Error('Le serveur a renvoyé une réponse vide.')
-        if (active) {
-          setStructures(response.results)
-          setAllStructures(all)
-          setTotal(response.count)
-          setError(null)
-        }
-      })
-      .catch((loadError: unknown) => {
-        if (active) {
-          setError(apiErrorMessage(loadError))
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false)
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [page, search, refresh])
+function createCode(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+}
 
-  function saved() {
-    setModalOpen(false)
-    setItem(null)
-    setLoading(true)
-    setSuccess('Structure enregistrée.')
-    setRefresh((current) => current + 1)
-  }
+/* =========================================================
+   COMPOSANT ARBORESCENCE RÉCURSIF
+========================================================= */
 
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const nextSearch = searchInput.trim()
-    if (nextSearch !== search || page !== 1) {
-      setLoading(true)
-      setPage(1)
-      setSearch(nextSearch)
-    }
-  }
+type TreeNodeProps = {
+  node: TreeNode
+  level: number
+  onAdd: (parent: Structure) => void
+  onEdit: (structure: Structure) => void
+  onToggle: (structure: Structure) => void
+}
 
+function StructureTreeNode({
+  node,
+  level,
+  onAdd,
+  onEdit,
+  onToggle,
+}: TreeNodeProps) {
   return (
-    <section>
-      <div className="reference-toolbar">
-        <Form className="reference-search" onSubmit={submitSearch} role="search">
-          <i aria-hidden="true" className="bi bi-search" />
-          <Form.Control
-            aria-label="Rechercher une structure"
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="Nom ou code de la structure…"
-            value={searchInput}
-          />
-          <Button type="submit" variant="outline-primary">
-            Rechercher
-          </Button>
-        </Form>
-        <div className="d-flex align-items-center gap-3">
-          <span className="text-secondary small">{total} structure(s)</span>
+    <div className="mb-2">
+      <div
+        className="d-flex align-items-center justify-content-between gap-2 p-3 rounded border"
+        style={{
+          marginLeft: `${level * 24}px`,
+          backgroundColor: node.active ? '#fff' : '#f8f9fa',
+        }}
+      >
+        <div className="d-flex align-items-center gap-2 flex-wrap">
+          <span className="text-secondary">
+            {node.children.length > 0 ? '▾' : '•'}
+          </span>
+
+          <div>
+            <div className="fw-semibold">
+              {node.nom}
+              {!node.active && (
+                <Badge bg="secondary" className="ms-2">
+                  Inactive
+                </Badge>
+              )}
+            </div>
+
+            <small className="text-muted">
+              {structureTypeLabels[node.type_structure]} · {node.code}
+            </small>
+          </div>
+
+          <Badge bg="light" text="dark">
+            {node.children.length}{' '}
+            {node.children.length > 1 ? 'enfants' : 'enfant'}
+          </Badge>
+        </div>
+
+        <div className="d-flex gap-2 flex-wrap">
           <Button
-            onClick={() => {
-              setItem(null)
-              setModalOpen(true)
-            }}
-            variant="primary"
+            size="sm"
+            variant="outline-primary"
+            onClick={() => onAdd(node)}
+            title="Ajouter un élément enfant"
           >
-            <i aria-hidden="true" className="bi bi-plus-lg me-2" />
-            Nouvelle structure
+            + Ajouter
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline-secondary"
+            onClick={() => onEdit(node)}
+          >
+            Modifier
+          </Button>
+
+          <Button
+            size="sm"
+            variant={node.active ? 'outline-danger' : 'outline-success'}
+            onClick={() => onToggle(node)}
+          >
+            {node.active ? 'Désactiver' : 'Activer'}
           </Button>
         </div>
       </div>
+
+      {node.children.length > 0 && (
+        <div className="mt-2">
+          {node.children.map((child) => (
+            <StructureTreeNode
+              key={child.id}
+              node={child}
+              level={level + 1}
+              onAdd={onAdd}
+              onEdit={onEdit}
+              onToggle={onToggle}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* =========================================================
+   PAGE PRINCIPALE
+========================================================= */
+
+export function StructuresPage() {
+  const [structures, setStructures] = useState<Structure[]>([])
+  const [cardTypes, setCardTypes] = useState<CardType[]>([])
+  const [models, setModels] = useState<StructureModel[]>([])
+
+  const [selectedCardType, setSelectedCardType] = useState('')
+  const [selectedModel, setSelectedModel] = useState('')
+
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const [showModal, setShowModal] = useState(false)
+  const [editingStructure, setEditingStructure] =
+    useState<Structure | null>(null)
+
+  const [form, setForm] = useState<StructureForm>(emptyForm)
+
+  /* -------------------------------------------------------
+     CHARGEMENT DES DONNÉES
+  ------------------------------------------------------- */
+
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const [structuresData, cardTypesData, modelsData] =
+        await Promise.all([
+          fetchAll<Structure>('/structures/'),
+          fetchAll<CardType>('/types-cartes/'),
+          fetchAll<StructureModel>('/modeles-structures/'),
+        ])
+
+      setStructures(structuresData)
+      setCardTypes(cardTypesData)
+      setModels(modelsData.filter((model) => model.actif))
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  /* -------------------------------------------------------
+     FILTRAGE
+  ------------------------------------------------------- */
+
+  const cardTypeId = selectedCardType
+    ? Number(selectedCardType)
+    : null
+
+  const modelId = selectedModel ? Number(selectedModel) : null
+
+  const currentModel = useMemo(
+    () => models.find((model) => model.id === modelId) ?? null,
+    [models, modelId],
+  )
+
+  const cardStructures = useMemo(() => {
+    if (!cardTypeId) return []
+
+    return structures.filter(
+      (structure) => structure.type_carte === cardTypeId,
+    )
+  }, [structures, cardTypeId])
+
+  const tree = useMemo(
+    () => buildTree(cardStructures),
+    [cardStructures],
+  )
+
+  const activeCount = cardStructures.filter(
+    (structure) => structure.active,
+  ).length
+
+  const inactiveCount = cardStructures.length - activeCount
+
+  const availableLevels = currentModel?.niveaux ?? []
+
+  const availableStructureTypes = useMemo(() => {
+    if (availableLevels.length === 0) {
+      return Object.keys(structureTypeLabels) as StructureType[]
+    }
+
+    return availableLevels.map((level) => level.type_structure)
+  }, [availableLevels])
+
+const parentOptions = useMemo(() => {
+  if (!editingStructure) return cardStructures
+
+  const descendants = new Set<number>()
+
+  function collectDescendants(parentId: number) {
+    cardStructures
+      .filter((item) => item.structure_parente === parentId)
+      .forEach((child) => {
+        if (descendants.has(child.id)) return
+
+        descendants.add(child.id)
+        collectDescendants(child.id)
+      })
+  }
+
+  collectDescendants(editingStructure.id)
+
+  return cardStructures.filter(
+    (item) =>
+      item.id !== editingStructure.id &&
+      !descendants.has(item.id),
+  )
+}, [cardStructures, editingStructure])
+
+  /* -------------------------------------------------------
+     OUVERTURE DU FORMULAIRE
+  ------------------------------------------------------- */
+
+  function openCreateModal(parent?: Structure) {
+    setEditingStructure(null)
+    setError('')
+    setSuccess('')
+
+    setForm({
+      ...emptyForm,
+      structure_parente: parent ? String(parent.id) : '',
+      type_structure:
+        availableStructureTypes[0] ?? 'DEPARTEMENT',
+    })
+
+    setShowModal(true)
+  }
+
+  function openEditModal(structure: Structure) {
+    setEditingStructure(structure)
+    setError('')
+
+    setForm({
+      nom: structure.nom,
+      code: structure.code,
+      type_structure: structure.type_structure,
+      structure_parente: structure.structure_parente
+        ? String(structure.structure_parente)
+        : '',
+      active: structure.active,
+    })
+
+    setShowModal(true)
+  }
+
+  function closeModal() {
+    if (saving) return
+    setShowModal(false)
+    setEditingStructure(null)
+    setForm(emptyForm)
+  }
+
+  /* -------------------------------------------------------
+     ENREGISTREMENT
+  ------------------------------------------------------- */
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (!selectedCardType) {
+      setError('Sélectionnez d’abord un type de carte.')
+      return
+    }
+
+    if (!form.nom.trim()) {
+      setError('Le nom de la structure est obligatoire.')
+      return
+    }
+
+    if (!form.code.trim()) {
+      setError('Le code de la structure est obligatoire.')
+      return
+    }
+
+    const parentId = form.structure_parente
+      ? Number(form.structure_parente)
+      : null
+
+    if (editingStructure && parentId === editingStructure.id) {
+      setError('Une structure ne peut pas être son propre parent.')
+      return
+    }
+
+    const payload = {
+      nom: form.nom.trim(),
+      code: form.code.trim().toUpperCase(),
+      type_structure: form.type_structure,
+      structure_parente: parentId,
+      type_carte: cardTypeId,
+      modele_origine: modelId,
+      active: form.active,
+    }
+
+    setSaving(true)
+    setError('')
+
+    try {
+      if (editingStructure) {
+        await apiRequest(
+          `/structures/${editingStructure.id}/`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          },
+        )
+
+        setSuccess('Structure modifiée avec succès.')
+      } else {
+        await apiRequest('/structures/', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+
+        setSuccess('Structure créée avec succès.')
+      }
+
+      setShowModal(false)
+      setEditingStructure(null)
+      setForm(emptyForm)
+
+      await loadData()
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  /* -------------------------------------------------------
+     ACTIVATION / DÉSACTIVATION
+  ------------------------------------------------------- */
+
+  async function toggleActive(structure: Structure) {
+    const action = structure.active ? 'désactiver' : 'activer'
+
+    if (
+      !window.confirm(
+        `Voulez-vous vraiment ${action} « ${structure.nom} » ?`,
+      )
+    ) {
+      return
+    }
+
+    setError('')
+    setSuccess('')
+
+    try {
+      await apiRequest(`/structures/${structure.id}/`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          active: !structure.active,
+        }),
+      })
+
+      setSuccess(
+        structure.active
+          ? 'Structure désactivée.'
+          : 'Structure activée.',
+      )
+
+      await loadData()
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
+  /* -------------------------------------------------------
+     GÉNÉRATION AUTOMATIQUE DU CODE
+  ------------------------------------------------------- */
+
+  function handleNameChange(value: string) {
+    setForm((previous) => ({
+      ...previous,
+      nom: value,
+      code: editingStructure
+        ? previous.code
+        : createCode(value),
+    }))
+  }
+
+  /* -------------------------------------------------------
+     AFFICHAGE
+  ------------------------------------------------------- */
+
+  if (loading) {
+    return (
+      <div className="d-flex justify-content-center align-items-center py-5">
+        <Spinner animation="border" />
+        <span className="ms-3">Chargement des structures...</span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="container-fluid py-3">
+      {/* EN-TÊTE */}
+
+      <div className="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+        <div>
+          <h2 className="fw-bold mb-1">Structures</h2>
+          <p className="text-muted mb-0">
+            Organisez les structures hiérarchiques associées à chaque
+            type de carte.
+          </p>
+        </div>
+
+        <Button
+          variant="outline-secondary"
+          onClick={() => void loadData()}
+        >
+          Actualiser
+        </Button>
+      </div>
+
+      {/* MESSAGES */}
+
+      {error && (
+        <Alert
+          variant="danger"
+          dismissible
+          onClose={() => setError('')}
+        >
+          {error}
+        </Alert>
+      )}
+
       {success && (
-        <Alert dismissible onClose={() => setSuccess(null)} variant="success">
+        <Alert
+          variant="success"
+          dismissible
+          onClose={() => setSuccess('')}
+        >
           {success}
         </Alert>
       )}
-      {error && <Alert variant="danger">{error}</Alert>}
-      <div className="reference-table-wrap">
-        <Table className="reference-table" hover responsive>
-          <thead>
-            <tr>
-              <th>Nom</th>
-              <th>Code</th>
-              <th>Type</th>
-              <th>Structure parente</th>
-              <th>Statut</th>
-              <th aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td className="table-state" colSpan={6}>
-                  <Spinner animation="border" size="sm" /> Chargement des structures…
-                </td>
-              </tr>
-            ) : structures.length === 0 ? (
-              <tr>
-                <td className="table-state" colSpan={6}>
-                  Aucune structure enregistrée.
-                </td>
-              </tr>
-            ) : (
-              structures.map((structure) => (
-                <tr key={structure.id}>
-                  <td className="table-primary-text">{structure.nom}</td>
-                  <td className="table-code">{structure.code}</td>
-                  <td>{structureTypeLabels[structure.type_structure]}</td>
-                  <td>
-                    {allStructures.find((parent) => parent.id === structure.structure_parente)?.nom ??
-                      '—'}
-                  </td>
-                  <td>
-                    <Badge
-                      bg={structure.active ? 'success-subtle' : 'light'}
-                      className="status-pill"
-                      text={structure.active ? 'success' : 'secondary'}
-                    >
-                      {structure.active ? 'Active' : 'Inactive'}
-                    </Badge>
-                  </td>
-                  <td className="text-end">
-                    <Button
-                      aria-label={`Modifier ${structure.nom}`}
-                      onClick={() => {
-                        setItem(structure)
-                        setModalOpen(true)
-                      }}
-                      size="sm"
-                      variant="outline-secondary"
-                    >
-                      <i aria-hidden="true" className="bi bi-pencil" />
-                    </Button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </Table>
-      </div>
-      <PaginationControls
-        onChange={(nextPage) => {
-          setLoading(true)
-          setPage(nextPage)
-        }}
-        page={page}
-        pageSize={pageSize}
-        total={total}
-      />
-      {modalOpen && (
-        <StructureModal
-          allStructures={allStructures}
-          item={item}
-          onHide={() => setModalOpen(false)}
-          onSaved={saved}
-        />
-      )}
-    </section>
-  )
-}
 
-function AppartenanceModal({
-  item,
-  onHide,
-  onSaved,
-  people,
-  structures,
-}: ModalCallbacks<Appartenance> & {
-  people: Person[]
-  structures: Structure[]
-}) {
-  const [form, setForm] = useState({
-    personne: item ? String(item.personne) : '',
-    structure: item ? String(item.structure) : '',
-    fonction: item?.fonction ?? '',
-    date_debut: item?.date_debut ?? '',
-    date_fin: item?.date_fin ?? '',
-    active: item?.active ?? true,
-    document_justificatif: item?.document_justificatif ?? '',
-  })
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+      {/* SÉLECTION DU TYPE DE CARTE */}
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSaving(true)
-    setError(null)
-    try {
-      await apiRequest(
-        item ? `/appartenances/${item.id}/` : '/appartenances/',
-        {
-          method: item ? 'PATCH' : 'POST',
-          body: JSON.stringify({
-            ...form,
-            personne: Number(form.personne),
-            structure: Number(form.structure),
-            date_fin: form.date_fin || null,
-          }),
-        },
-      )
-      onSaved()
-    } catch (saveError) {
-      setError(apiErrorMessage(saveError))
-    } finally {
-      setSaving(false)
-    }
-  }
+      <Card className="mb-4 shadow-sm">
+        <Card.Body>
+          <Row className="g-3 align-items-end">
+            <Col md={6}>
+              <Form.Group>
+                <Form.Label className="fw-semibold">
+                  Type de carte
+                </Form.Label>
 
-  return (
-    <Modal onHide={onHide} show>
-      <Form onSubmit={submit}>
-        <Modal.Header closeButton>
-          <Modal.Title>{item ? 'Modifier l’appartenance' : 'Nouvelle appartenance'}</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          {error && <Alert variant="danger">{error}</Alert>}
-          <div className="row g-3">
-            <div className="col-12">
-              <Form.Group controlId="membership-person">
-                <Form.Label>Personne *</Form.Label>
                 <Form.Select
-                  onChange={(event) => setForm({ ...form, personne: event.target.value })}
-                  required
-                  value={form.personne}
+                  value={selectedCardType}
+                  onChange={(event) => {
+                    setSelectedCardType(event.target.value)
+                    setSelectedModel('')
+                    setSuccess('')
+                    setError('')
+                  }}
                 >
-                  <option value="">Sélectionner une personne</option>
-                  {people.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.prenoms} {person.nom} · {person.identifiant_interne}
+                  <option value="">
+                    Sélectionner un type de carte
+                  </option>
+
+                  {cardTypes.map((cardType) => (
+                    <option
+                      key={cardType.id}
+                      value={cardType.id}
+                    >
+                      {cardType.nom}
                     </option>
                   ))}
                 </Form.Select>
               </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Group controlId="membership-structure">
-                <Form.Label>Structure *</Form.Label>
+            </Col>
+
+            <Col md={6}>
+              <Form.Group>
+                <Form.Label className="fw-semibold">
+                  Modèle de structure
+                </Form.Label>
+
                 <Form.Select
-                  onChange={(event) => setForm({ ...form, structure: event.target.value })}
-                  required
-                  value={form.structure}
-                >
-                  <option value="">Sélectionner une structure</option>
-                  {structures
-                    .filter((structure) => structure.active)
-                    .map((structure) => (
-                      <option key={structure.id} value={structure.id}>
-                        {structure.nom} · {structure.code}
-                      </option>
-                    ))}
-                </Form.Select>
-              </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Group controlId="membership-fonction">
-                <Form.Label>Fonction</Form.Label>
-                <Form.Control
-                  maxLength={150}
-                  onChange={(event) => setForm({ ...form, fonction: event.target.value })}
-                  value={form.fonction}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-md-6">
-              <Form.Group controlId="membership-start">
-                <Form.Label>Date de début *</Form.Label>
-                <Form.Control
-                  onChange={(event) => setForm({ ...form, date_debut: event.target.value })}
-                  required
-                  type="date"
-                  value={form.date_debut}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-md-6">
-              <Form.Group controlId="membership-end">
-                <Form.Label>Date de fin</Form.Label>
-                <Form.Control
-                  min={form.date_debut || undefined}
-                  onChange={(event) => setForm({ ...form, date_fin: event.target.value })}
-                  type="date"
-                  value={form.date_fin}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Group controlId="membership-proof">
-                <Form.Label>Référence du justificatif</Form.Label>
-                <Form.Control
-                  maxLength={500}
+                  value={selectedModel}
+                  disabled={!selectedCardType}
                   onChange={(event) =>
-                    setForm({ ...form, document_justificatif: event.target.value })
+                    setSelectedModel(event.target.value)
                   }
-                  value={form.document_justificatif}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Check
-                checked={form.active}
-                id="membership-active"
-                label="Appartenance active"
-                onChange={(event) => setForm({ ...form, active: event.target.checked })}
-              />
-            </div>
-          </div>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button onClick={onHide} variant="outline-secondary">
-            Annuler
-          </Button>
-          <Button disabled={saving} type="submit">
-            {saving ? <Spinner animation="border" size="sm" /> : 'Enregistrer'}
-          </Button>
-        </Modal.Footer>
-      </Form>
-    </Modal>
-  )
-}
-
-function AppartenancesPanel() {
-  const [memberships, setMemberships] = useState<Appartenance[]>([])
-  const [people, setPeople] = useState<Person[]>([])
-  const [structures, setStructures] = useState<Structure[]>([])
-  const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [item, setItem] = useState<Appartenance | null>(null)
-  const [modalOpen, setModalOpen] = useState(false)
-  const [refresh, setRefresh] = useState(0)
-
-  useEffect(() => {
-    let active = true
-    Promise.all([
-      apiRequest<PageResult<Appartenance>>(`/appartenances/?page=${page}`),
-      fetchAll<Person>('/personnes/'),
-      fetchAll<Structure>('/structures/'),
-    ])
-      .then(([response, peopleData, structureData]) => {
-        if (!response) {
-          throw new Error('Le serveur a renvoyé une réponse vide.')
-        }
-        if (active) {
-          setMemberships(response.results)
-          setTotal(response.count)
-          setPeople(peopleData)
-          setStructures(structureData)
-          setError(null)
-        }
-      })
-      .catch((loadError: unknown) => {
-        if (active) {
-          setError(apiErrorMessage(loadError))
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false)
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [page, refresh])
-
-  const peopleById = useMemo(
-    () => new Map(people.map((person) => [person.id, person])),
-    [people],
-  )
-  const structuresById = useMemo(
-    () => new Map(structures.map((structure) => [structure.id, structure])),
-    [structures],
-  )
-
-  function saved() {
-    setModalOpen(false)
-    setItem(null)
-    setLoading(true)
-    setRefresh((current) => current + 1)
-  }
-
-  return (
-    <section>
-      {error && <Alert variant="danger">{error}</Alert>}
-      <div className="reference-toolbar">
-        <span className="text-secondary small">{total} appartenance(s)</span>
-        <Button
-          onClick={() => {
-            setItem(null)
-            setModalOpen(true)
-          }}
-          variant="primary"
-        >
-          <i aria-hidden="true" className="bi bi-plus-lg me-2" />
-          Nouvelle appartenance
-        </Button>
-      </div>
-      <div className="reference-table-wrap">
-        <Table className="reference-table" hover responsive>
-          <thead>
-            <tr>
-              <th>Personne</th>
-              <th>Structure</th>
-              <th>Fonction</th>
-              <th>Période</th>
-              <th>Statut</th>
-              <th aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td className="table-state" colSpan={6}>
-                  <Spinner animation="border" size="sm" /> Chargement des appartenances…
-                </td>
-              </tr>
-            ) : memberships.length === 0 ? (
-              <tr>
-                <td className="table-state" colSpan={6}>
-                  Aucune appartenance enregistrée.
-                </td>
-              </tr>
-            ) : (
-              memberships.map((membership) => {
-                const person = peopleById.get(membership.personne)
-                return (
-                  <tr key={membership.id}>
-                    <td className="table-primary-text">
-                      {person ? `${person.prenoms} ${person.nom}` : `Personne #${membership.personne}`}
-                    </td>
-                    <td>{structuresById.get(membership.structure)?.nom ?? `Structure #${membership.structure}`}</td>
-                    <td>{membership.fonction || '—'}</td>
-                    <td>
-                      {membership.date_debut}
-                      {membership.date_fin ? ` – ${membership.date_fin}` : ' – En cours'}
-                    </td>
-                    <td>
-                      <Badge bg={membership.active ? 'success-subtle' : 'light'} text={membership.active ? 'success' : 'secondary'}>
-                        {membership.active ? 'Active' : 'Inactive'}
-                      </Badge>
-                    </td>
-                    <td className="text-end">
-                      <Button
-                        aria-label="Modifier l’appartenance"
-                        onClick={() => {
-                          setItem(membership)
-                          setModalOpen(true)
-                        }}
-                        size="sm"
-                        variant="outline-secondary"
-                      >
-                        <i aria-hidden="true" className="bi bi-pencil" />
-                      </Button>
-                    </td>
-                  </tr>
-                )
-              })
-            )}
-          </tbody>
-        </Table>
-        <PaginationControls
-          onChange={(nextPage) => {
-            setLoading(true)
-            setPage(nextPage)
-          }}
-          page={page}
-          pageSize={pageSize}
-          total={total}
-        />
-      </div>
-      {modalOpen && (
-        <AppartenanceModal
-          item={item}
-          onHide={() => setModalOpen(false)}
-          onSaved={saved}
-          people={people}
-          structures={structures}
-        />
-      )}
-    </section>
-  )
-}
-
-function MandatModal({
-  item,
-  onHide,
-  onSaved,
-  people,
-  structures,
-}: ModalCallbacks<Mandate> & {
-  people: Person[]
-  structures: Structure[]
-}) {
-  const [form, setForm] = useState({
-    personne: item ? String(item.personne) : '',
-    organisation: item ? String(item.organisation) : '',
-    fonction: item?.fonction ?? '',
-    promotion: item?.promotion ?? '',
-    date_debut: item?.date_debut ?? '',
-    date_fin_prevue: item?.date_fin_prevue ?? '',
-    date_fin_effective: item?.date_fin_effective ?? '',
-    reference_nomination: item?.reference_nomination ?? '',
-    document_justificatif: item?.document_justificatif ?? '',
-    statut: item?.statut ?? ('PREVU' as MandateStatus),
-  })
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSaving(true)
-    setError(null)
-    try {
-      await apiRequest(
-        item ? `/mandats/${item.id}/` : '/mandats/',
-        {
-          method: item ? 'PATCH' : 'POST',
-          body: JSON.stringify({
-            ...form,
-            personne: Number(form.personne),
-            organisation: Number(form.organisation),
-            date_fin_prevue: form.date_fin_prevue || null,
-            date_fin_effective: form.date_fin_effective || null,
-          }),
-        },
-      )
-      onSaved()
-    } catch (saveError) {
-      setError(apiErrorMessage(saveError))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <Modal onHide={onHide} scrollable show>
-      <Form onSubmit={submit}>
-        <Modal.Header closeButton>
-          <Modal.Title>{item ? 'Modifier le mandat' : 'Nouveau mandat'}</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          {error && <Alert variant="danger">{error}</Alert>}
-          <div className="row g-3">
-            <div className="col-12">
-              <Form.Group controlId="mandate-person">
-                <Form.Label>Titulaire *</Form.Label>
-                <Form.Select
-                  onChange={(event) => setForm({ ...form, personne: event.target.value })}
-                  required
-                  value={form.personne}
                 >
-                  <option value="">Sélectionner une personne</option>
-                  {people.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.prenoms} {person.nom} · {person.identifiant_interne}
+                  <option value="">
+                    Structure personnalisée / aucun modèle
+                  </option>
+
+                  {models.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.nom}
                     </option>
                   ))}
                 </Form.Select>
               </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Group controlId="mandate-org">
-                <Form.Label>Organisation *</Form.Label>
-                <Form.Select
-                  onChange={(event) => setForm({ ...form, organisation: event.target.value })}
-                  required
-                  value={form.organisation}
-                >
-                  <option value="">Sélectionner une organisation</option>
-                  {structures
-                    .filter((structure) => structure.active)
-                    .map((structure) => (
-                      <option key={structure.id} value={structure.id}>
-                        {structure.nom} · {structure.code}
-                      </option>
-                    ))}
-                </Form.Select>
-              </Form.Group>
-            </div>
-            <div className="col-md-6">
-              <Form.Group controlId="mandate-function">
-                <Form.Label>Fonction *</Form.Label>
-                <Form.Control
-                  maxLength={150}
-                  onChange={(event) => setForm({ ...form, fonction: event.target.value })}
-                  required
-                  value={form.fonction}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-md-6">
-              <Form.Group controlId="mandate-promotion">
-                <Form.Label>Promotion</Form.Label>
-                <Form.Control
-                  maxLength={100}
-                  onChange={(event) => setForm({ ...form, promotion: event.target.value })}
-                  value={form.promotion}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-md-6">
-              <Form.Group controlId="mandate-start">
-                <Form.Label>Date de début *</Form.Label>
-                <Form.Control
-                  onChange={(event) => setForm({ ...form, date_debut: event.target.value })}
-                  required
-                  type="date"
-                  value={form.date_debut}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-md-6">
-              <Form.Group controlId="mandate-end-planned">
-                <Form.Label>Fin prévue</Form.Label>
-                <Form.Control
-                  min={form.date_debut || undefined}
-                  onChange={(event) =>
-                    setForm({ ...form, date_fin_prevue: event.target.value })
-                  }
-                  type="date"
-                  value={form.date_fin_prevue}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-md-6">
-              <Form.Group controlId="mandate-end-actual">
-                <Form.Label>Fin effective</Form.Label>
-                <Form.Control
-                  min={form.date_debut || undefined}
-                  onChange={(event) =>
-                    setForm({ ...form, date_fin_effective: event.target.value })
-                  }
-                  type="date"
-                  value={form.date_fin_effective}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-md-6">
-              <Form.Group controlId="mandate-status">
-                <Form.Label>Statut</Form.Label>
-                <Form.Select
-                  onChange={(event) =>
-                    setForm({ ...form, statut: event.target.value as MandateStatus })
-                  }
-                  value={form.statut}
-                >
-                  <option value="PREVU">Prévu</option>
-                  <option value="ACTIF">Actif</option>
-                  <option value="TERMINE">Terminé</option>
-                  <option value="INTERROMPU">Interrompu</option>
-                  <option value="ANNULE">Annulé</option>
-                </Form.Select>
-              </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Group controlId="mandate-reference">
-                <Form.Label>Référence de nomination</Form.Label>
-                <Form.Control
-                  maxLength={200}
-                  onChange={(event) =>
-                    setForm({ ...form, reference_nomination: event.target.value })
-                  }
-                  value={form.reference_nomination}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Group controlId="mandate-proof">
-                <Form.Label>Référence du justificatif</Form.Label>
-                <Form.Control
-                  maxLength={500}
-                  onChange={(event) =>
-                    setForm({ ...form, document_justificatif: event.target.value })
-                  }
-                  value={form.document_justificatif}
-                />
-              </Form.Group>
-            </div>
-          </div>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button onClick={onHide} variant="outline-secondary">
-            Annuler
-          </Button>
-          <Button disabled={saving} type="submit">
-            {saving ? <Spinner animation="border" size="sm" /> : 'Enregistrer'}
-          </Button>
-        </Modal.Footer>
-      </Form>
-    </Modal>
-  )
-}
+            </Col>
+          </Row>
 
-function MandatsPanel() {
-  const [mandates, setMandates] = useState<Mandate[]>([])
-  const [people, setPeople] = useState<Person[]>([])
-  const [structures, setStructures] = useState<Structure[]>([])
-  const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [item, setItem] = useState<Mandate | null>(null)
-  const [modalOpen, setModalOpen] = useState(false)
-  const [refresh, setRefresh] = useState(0)
+          {currentModel && (
+            <Alert variant="info" className="mt-3 mb-0">
+              <div className="fw-semibold">{currentModel.nom}</div>
+              <div>{currentModel.description}</div>
 
-  useEffect(() => {
-    let active = true
-    Promise.all([
-      apiRequest<PageResult<Mandate>>(`/mandats/?page=${page}`),
-      fetchAll<Person>('/personnes/'),
-      fetchAll<Structure>('/structures/'),
-    ])
-      .then(([response, peopleData, structureData]) => {
-        if (!response) {
-          throw new Error('Le serveur a renvoyé une réponse vide.')
-        }
-        if (active) {
-          setMandates(response.results)
-          setTotal(response.count)
-          setPeople(peopleData)
-          setStructures(structureData)
-          setError(null)
-        }
-      })
-      .catch((loadError: unknown) => {
-        if (active) {
-          setError(apiErrorMessage(loadError))
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false)
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [page, refresh])
+              {currentModel.niveaux.length > 0 && (
+                <div className="mt-2">
+                  <strong>Niveaux prévus :</strong>{' '}
+                  {currentModel.niveaux
+                    .map((level) => level.label)
+                    .join(' → ')}
+                </div>
+              )}
 
-  const peopleById = useMemo(
-    () => new Map(people.map((person) => [person.id, person])),
-    [people],
-  )
-  const structuresById = useMemo(
-    () => new Map(structures.map((structure) => [structure.id, structure])),
-    [structures],
-  )
+              <small className="d-block mt-2">
+                Ce modèle sert de référence pour la création des
+                structures. Les niveaux affichés ne sont pas créés
+                automatiquement dans la base de données.
+              </small>
+            </Alert>
+          )}
+        </Card.Body>
+      </Card>
 
-  function saved() {
-    setModalOpen(false)
-    setItem(null)
-    setLoading(true)
-    setRefresh((current) => current + 1)
-  }
+      {/* CONTENU APRÈS SÉLECTION */}
 
-  return (
-    <section>
-      {error && <Alert variant="danger">{error}</Alert>}
-      <div className="reference-toolbar">
-        <span className="text-secondary small">{total} mandat(s)</span>
-        <Button
-          onClick={() => {
-            setItem(null)
-            setModalOpen(true)
-          }}
-          variant="primary"
-        >
-          <i aria-hidden="true" className="bi bi-plus-lg me-2" />
-          Nouveau mandat
-        </Button>
-      </div>
-      <div className="reference-table-wrap">
-        <Table className="reference-table" hover responsive>
-          <thead>
-            <tr>
-              <th>Titulaire</th>
-              <th>Organisation</th>
-              <th>Fonction</th>
-              <th>Période</th>
-              <th>Statut</th>
-              <th aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td className="table-state" colSpan={6}>
-                  <Spinner animation="border" size="sm" /> Chargement des mandats…
-                </td>
-              </tr>
-            ) : mandates.length === 0 ? (
-              <tr>
-                <td className="table-state" colSpan={6}>
-                  Aucun mandat enregistré.
-                </td>
-              </tr>
-            ) : (
-              mandates.map((mandate) => {
-                const person = peopleById.get(mandate.personne)
-                return (
-                  <tr key={mandate.id}>
-                    <td className="table-primary-text">
-                      {person ? `${person.prenoms} ${person.nom}` : `Personne #${mandate.personne}`}
-                    </td>
-                    <td>{structuresById.get(mandate.organisation)?.nom ?? `Structure #${mandate.organisation}`}</td>
-                    <td>{mandate.fonction}</td>
-                    <td>
-                      {mandate.date_debut}
-                      {mandate.date_fin_prevue ? ` – ${mandate.date_fin_prevue}` : ' – En cours'}
-                    </td>
-                    <td>
-                      <Badge bg="light" text="dark">
-                        {{
-                          PREVU: 'Prévu',
-                          ACTIF: 'Actif',
-                          TERMINE: 'Terminé',
-                          INTERROMPU: 'Interrompu',
-                          ANNULE: 'Annulé',
-                        }[mandate.statut]}
-                      </Badge>
-                    </td>
-                    <td className="text-end">
-                      <Button
-                        aria-label="Modifier le mandat"
-                        onClick={() => {
-                          setItem(mandate)
-                          setModalOpen(true)
-                        }}
-                        size="sm"
-                        variant="outline-secondary"
-                      >
-                        <i aria-hidden="true" className="bi bi-pencil" />
-                      </Button>
-                    </td>
-                  </tr>
-                )
-              })
-            )}
-          </tbody>
-        </Table>
-        <PaginationControls
-          onChange={(nextPage) => {
-            setLoading(true)
-            setPage(nextPage)
-          }}
-          page={page}
-          pageSize={pageSize}
-          total={total}
-        />
-      </div>
-      {modalOpen && (
-        <MandatModal
-          item={item}
-          onHide={() => setModalOpen(false)}
-          onSaved={saved}
-          people={people}
-          structures={structures}
-        />
+      {!selectedCardType ? (
+        <Card className="text-center py-5">
+          <Card.Body>
+            <h5>Sélectionnez un type de carte</h5>
+            <p className="text-muted mb-0">
+              L’arborescence correspondante apparaîtra ici.
+            </p>
+          </Card.Body>
+        </Card>
+      ) : (
+        <>
+          {/* STATISTIQUES */}
+
+          <Row className="g-3 mb-4">
+            <Col sm={4}>
+              <Card className="shadow-sm h-100">
+                <Card.Body>
+                  <div className="text-muted small">
+                    Total des structures
+                  </div>
+                  <div className="fs-3 fw-bold">
+                    {cardStructures.length}
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+
+            <Col sm={4}>
+              <Card className="shadow-sm h-100">
+                <Card.Body>
+                  <div className="text-muted small">
+                    Structures actives
+                  </div>
+                  <div className="fs-3 fw-bold text-success">
+                    {activeCount}
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+
+            <Col sm={4}>
+              <Card className="shadow-sm h-100">
+                <Card.Body>
+                  <div className="text-muted small">
+                    Structures inactives
+                  </div>
+                  <div className="fs-3 fw-bold text-secondary">
+                    {inactiveCount}
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+          </Row>
+
+          {/* ARBORESCENCE */}
+
+          <Card className="shadow-sm">
+            <Card.Header className="d-flex justify-content-between align-items-center flex-wrap gap-2 bg-white py-3">
+              <div>
+                <h5 className="mb-0">Arborescence des structures</h5>
+                <small className="text-muted">
+                  {cardTypes.find(
+                    (item) => item.id === cardTypeId,
+                  )?.nom}
+                </small>
+              </div>
+
+              <Button
+                variant="primary"
+                onClick={() => openCreateModal()}
+              >
+                + Ajouter une structure principale
+              </Button>
+            </Card.Header>
+
+            <Card.Body>
+              {tree.length === 0 ? (
+                <div className="text-center py-5">
+                  <h6>Aucune structure enregistrée</h6>
+                  <p className="text-muted">
+                    Commencez par ajouter une structure principale.
+                  </p>
+
+                  <Button
+                    variant="primary"
+                    onClick={() => openCreateModal()}
+                  >
+                    Créer la première structure
+                  </Button>
+                </div>
+              ) : (
+                <div className="overflow-auto">
+                  {tree.map((node) => (
+                    <StructureTreeNode
+                      key={node.id}
+                      node={node}
+                      level={0}
+                      onAdd={openCreateModal}
+                      onEdit={openEditModal}
+                      onToggle={(structure) =>
+                        void toggleActive(structure)
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+            </Card.Body>
+          </Card>
+        </>
       )}
-    </section>
-  )
-}
 
-export function StructuresPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const activeTab = searchParams.get('onglet') ?? 'structures'
+      {/* MODALE AJOUT / MODIFICATION */}
 
-  function selectTab(tab: string) {
-    setSearchParams(tab === 'structures' ? {} : { onglet: tab })
-  }
-
-  return (
-    <div className="page-content">
-      <PageHeading
-        description="Organisations, structures académiques et administratives, appartenances et mandats."
-        title="Structures et appartenances"
-      />
-      <Nav
-        activeKey={activeTab}
-        className="reference-tabs"
-        onSelect={(key) => key && selectTab(key)}
-        variant="tabs"
+      <Modal
+        show={showModal}
+        onHide={closeModal}
+        centered
+        backdrop="static"
       >
-        <Nav.Item>
-          <Nav.Link eventKey="structures">Structures</Nav.Link>
-        </Nav.Item>
-        <Nav.Item>
-          <Nav.Link eventKey="appartenances">Appartenances</Nav.Link>
-        </Nav.Item>
-        <Nav.Item>
-          <Nav.Link eventKey="mandats">Mandats</Nav.Link>
-        </Nav.Item>
-      </Nav>
-      <div className="reference-tab-content">
-        {activeTab === 'appartenances' ? (
-          <>
-            <div className="reference-tab-heading">
-              <div>
-                <h2>Appartenances</h2>
-                <p>Suivi des liens entre les personnes et les structures de l’INSTA.</p>
-              </div>
-            </div>
-            <AppartenancesPanel />
-          </>
-        ) : activeTab === 'mandats' ? (
-          <>
-            <div className="reference-tab-heading">
-              <div>
-                <h2>Mandats</h2>
-                <p>Fonctions représentatives et périodes de mandat historisées.</p>
-              </div>
-            </div>
-            <MandatsPanel />
-          </>
-        ) : (
-          <>
-            <div className="reference-tab-heading">
-              <div>
-                <h2>Structures</h2>
-                <p>Référentiel des écoles, départements, services et organisations.</p>
-              </div>
-            </div>
-            <StructuresPanel />
-          </>
-        )}
-      </div>
+        <Form onSubmit={handleSubmit}>
+          <Modal.Header closeButton={!saving}>
+            <Modal.Title>
+              {editingStructure
+                ? 'Modifier une structure'
+                : 'Nouvelle structure'}
+            </Modal.Title>
+          </Modal.Header>
+
+          <Modal.Body>
+            <Form.Group className="mb-3">
+              <Form.Label>Nom de la structure *</Form.Label>
+              <Form.Control
+                value={form.nom}
+                onChange={(event) =>
+                  handleNameChange(event.target.value)
+                }
+                placeholder="Ex. Département Informatique"
+                required
+              />
+            </Form.Group>
+
+            <Form.Group className="mb-3">
+              <Form.Label>Code *</Form.Label>
+              <Form.Control
+                value={form.code}
+                onChange={(event) =>
+                  setForm((previous) => ({
+                    ...previous,
+                    code: event.target.value.toUpperCase(),
+                  }))
+                }
+                placeholder="Ex. DEPT_INFO"
+                required
+              />
+              <Form.Text className="text-muted">
+                Le code doit être unique dans votre organisation.
+              </Form.Text>
+            </Form.Group>
+
+            <Form.Group className="mb-3">
+              <Form.Label>Type de structure *</Form.Label>
+
+              <Form.Select
+                value={form.type_structure}
+                onChange={(event) =>
+                  setForm((previous) => ({
+                    ...previous,
+                    type_structure: event.target.value as StructureType,
+                  }))
+                }
+                required
+              >
+                {availableStructureTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {structureTypeLabels[type]}
+                  </option>
+                ))}
+              </Form.Select>
+            </Form.Group>
+
+            <Form.Group className="mb-3">
+              <Form.Label>Structure parente</Form.Label>
+
+              <Form.Select
+                value={form.structure_parente}
+                onChange={(event) =>
+                  setForm((previous) => ({
+                    ...previous,
+                    structure_parente: event.target.value,
+                  }))
+                }
+              >
+                <option value="">Aucune (structure principale)</option>
+
+                {parentOptions
+                  .filter(
+                    (structure) =>
+                      structure.id !== editingStructure?.id,
+                  )
+                  .map((structure) => (
+                    <option
+                      key={structure.id}
+                      value={structure.id}
+                    >
+                      {structure.nom}
+                    </option>
+                  ))}
+              </Form.Select>
+            </Form.Group>
+
+            <Form.Check
+              type="switch"
+              id="structure-active"
+              label="Structure active"
+              checked={form.active}
+              onChange={(event) =>
+                setForm((previous) => ({
+                  ...previous,
+                  active: event.target.checked,
+                }))
+              }
+            />
+          </Modal.Body>
+
+          <Modal.Footer>
+            <Button
+              variant="secondary"
+              onClick={closeModal}
+              disabled={saving}
+            >
+              Annuler
+            </Button>
+
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={saving}
+            >
+              {saving ? (
+                <>
+                  <Spinner size="sm" className="me-2" />
+                  Enregistrement...
+                </>
+              ) : editingStructure ? (
+                'Enregistrer les modifications'
+              ) : (
+                'Créer la structure'
+              )}
+            </Button>
+          </Modal.Footer>
+        </Form>
+      </Modal>
     </div>
   )
 }

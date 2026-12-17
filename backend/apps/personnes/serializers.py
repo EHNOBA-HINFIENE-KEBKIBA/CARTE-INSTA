@@ -24,6 +24,7 @@ class PersonneSerializer(serializers.ModelSerializer):
             "sexe",
             "date_naissance",
             "lieu_naissance",
+            "ville_residence",
             "nationalite",
             "telephone",
             "email",

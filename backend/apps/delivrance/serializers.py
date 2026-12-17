@@ -1,11 +1,15 @@
-from rest_framework import serializers
+
 from django.db import IntegrityError, transaction
+from rest_framework import serializers
 
 from apps.attributions.models import Attribution
+from apps.attributions.services import changer_statut_attribution
+
 from .models import Delivrance
 
 
 class DelivranceSerializer(serializers.ModelSerializer):
+
     class Meta:
         model = Delivrance
         fields = (
@@ -18,72 +22,97 @@ class DelivranceSerializer(serializers.ModelSerializer):
             "observation",
             "cree_le",
         )
-        read_only_fields = ("id", "agent", "cree_le")
+        read_only_fields = (
+            "id",
+            "agent",
+            "cree_le",
+        )
 
     def validate(self, valeurs):
-        if (
-            valeurs.get("statut", getattr(self.instance, "statut", None))
-            == Delivrance.Statut.DELIVREE
-            and not valeurs.get(
-                "beneficiaire_identifie",
-                getattr(self.instance, "beneficiaire_identifie", False),
-            )
-        ):
-            raise serializers.ValidationError({
-                "beneficiaire_identifie": "Le bénéficiaire doit être identifié.",
-            })
-
         attribution = valeurs.get(
             "attribution",
             getattr(self.instance, "attribution", None),
         )
-        if attribution and attribution.statut not in {
-            Attribution.Statut.PRODUITE,
-            Attribution.Statut.PRETE_DELIVRANCE,
-            Attribution.Statut.DELIVREE,
-            Attribution.Statut.ACTIVE,
-        }:
+
+        statut = valeurs.get(
+            "statut",
+            Delivrance.Statut.DELIVREE,
+        )
+
+        beneficiaire_identifie = valeurs.get(
+            "beneficiaire_identifie",
+            False,
+        )
+
+        if attribution is None:
             raise serializers.ValidationError({
-                "attribution": "La carte doit être produite avant sa délivrance.",
+                "attribution": "L'attribution est obligatoire.",
             })
-        if (
-            attribution
-            and valeurs.get(
-                "statut",
-                getattr(self.instance, "statut", Delivrance.Statut.DELIVREE),
-            )
-            == Delivrance.Statut.DELIVREE
-            and Delivrance.objects.filter(
+
+        if attribution.statut != Attribution.Statut.PRETE_DELIVRANCE:
+            raise serializers.ValidationError({
+                "attribution": (
+                    "La carte doit être prête à être remise "
+                    "avant toute opération de délivrance."
+                ),
+            })
+
+        if statut == Delivrance.Statut.DELIVREE:
+            if not beneficiaire_identifie:
+                raise serializers.ValidationError({
+                    "beneficiaire_identifie": (
+                        "Le bénéficiaire doit être identifié "
+                        "avant la remise de la carte."
+                    ),
+                })
+
+            deja_delivree = Delivrance.objects.filter(
                 attribution=attribution,
                 statut=Delivrance.Statut.DELIVREE,
-            ).exclude(pk=getattr(self.instance, "pk", None)).exists()
-        ):
-            raise serializers.ValidationError({
-                "attribution": "Cette carte a déjà été délivrée.",
-            })
+            )
+
+            if deja_delivree.exists():
+                raise serializers.ValidationError({
+                    "attribution": "Cette carte a déjà été délivrée.",
+                })
+
         return valeurs
 
     def create(self, validated_data):
-        validated_data["agent"] = self.context["request"].user
+        attribution = validated_data["attribution"]
+
         try:
             with transaction.atomic():
+
+                attribution = Attribution.objects.select_for_update().get(
+                    pk=attribution.pk
+                )
+
+                if attribution.statut != Attribution.Statut.PRETE_DELIVRANCE:
+                    raise serializers.ValidationError({
+                        "attribution": (
+                            "Cette attribution n'est plus disponible "
+                            "pour la délivrance."
+                        ),
+                    })
+
+                validated_data["attribution"] = attribution
+                validated_data["agent"] = self.context["request"].user
+
                 delivrance = super().create(validated_data)
-                self._mettre_a_jour_attribution(delivrance)
+
+                # Une carte refusée ou indisponible ne devient pas active.
+                if delivrance.statut == Delivrance.Statut.DELIVREE:
+                    changer_statut_attribution(
+                        attribution=attribution,
+                        nouveau_statut=Attribution.Statut.ACTIVE,
+                        utilisateur=self.context["request"].user,
+                        motif="Carte remise au bénéficiaire.",
+                    )
+
+                return delivrance
+
         except IntegrityError as erreur:
             raise serializers.ValidationError({
                 "attribution": "Cette carte a déjà été délivrée.",
             }) from erreur
-        return delivrance
-
-    def update(self, instance, validated_data):
-        with transaction.atomic():
-            delivrance = super().update(instance, validated_data)
-            self._mettre_a_jour_attribution(delivrance)
-        return delivrance
-
-    @staticmethod
-    def _mettre_a_jour_attribution(delivrance):
-        if delivrance.statut == Delivrance.Statut.DELIVREE:
-            attribution = delivrance.attribution
-            attribution.statut = Attribution.Statut.ACTIVE
-            attribution.save(update_fields=("statut", "modifie_le"))

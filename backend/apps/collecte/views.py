@@ -8,6 +8,7 @@ from rest_framework.response import Response
 
 from apps.demandes.models import DemandeCarte
 from apps.demandes.serializers import DemandeCarteSerializer
+from apps.personnes.models import IdentifiantPersonne, Personne
 from apps.personnes.serializers import PersonneSerializer
 from .models import OperationSynchronisation
 from .serializers import OperationSynchronisationSerializer
@@ -21,6 +22,73 @@ class OperationSynchronisationViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return OperationSynchronisation.objects.filter(agent=self.request.user)
 
+    @action(detail=False, methods=("post",), url_path="batch")
+    def batch(self, request):
+        operations = request.data if isinstance(request.data, list) else request.data.get("operations")
+        if not isinstance(operations, list):
+            raise ValidationError({
+                "operations": "Fournissez une liste d'opérations.",
+            })
+
+        results = []
+        for data in operations:
+            serializer = self.get_serializer(
+                data=data,
+                context={"request": request},
+            )
+            try:
+                serializer.is_valid(raise_exception=True)
+                operation = serializer.save()
+                results.append({
+                    "identifiant_operation": str(operation.identifiant_operation),
+                    "statut": operation.statut,
+                    "id": operation.pk,
+                    "accepte": True,
+                })
+            except ValidationError as erreur:
+                results.append({
+                    "identifiant_operation": data.get("identifiant_operation"),
+                    "accepte": False,
+                    "erreur": erreur.detail,
+                })
+        return Response({"operations": results}, status=status.HTTP_200_OK)
+
+    @staticmethod
+    def _find_existing_person(donnees):
+        identifiants = donnees.get("identifiants", [])
+        for identifiant in identifiants:
+            valeur = identifiant.get("valeur")
+            type_identifiant = identifiant.get("type_identifiant")
+            if valeur and type_identifiant:
+                person = IdentifiantPersonne.objects.filter(
+                    type_identifiant=type_identifiant,
+                    valeur__iexact=valeur,
+                ).select_related("personne").first()
+                if person:
+                    return person.personne
+
+        nom = donnees.get("nom")
+        prenoms = donnees.get("prenoms")
+        date_naissance = donnees.get("date_naissance")
+        telephone = donnees.get("telephone")
+        if nom and prenoms and date_naissance:
+            person = Personne.objects.filter(
+                nom__iexact=nom,
+                prenoms__iexact=prenoms,
+                date_naissance=date_naissance,
+            ).first()
+            if person:
+                return person
+        if nom and prenoms and telephone:
+            person = Personne.objects.filter(
+                nom__iexact=nom,
+                prenoms__iexact=prenoms,
+                telephone__iexact=telephone,
+            ).first()
+            if person:
+                return person
+        return None
+
     @action(detail=True, methods=("post",), url_path="traiter")
     def traiter(self, request, pk=None):
         operation = self.get_object()
@@ -30,12 +98,14 @@ class OperationSynchronisationViewSet(viewsets.ModelViewSet):
         try:
             with transaction.atomic():
                 if operation.type_operation == OperationSynchronisation.TypeOperation.PERSONNE:
-                    serializer = PersonneSerializer(
-                        data=operation.donnees,
-                        context={"request": request},
-                    )
-                    serializer.is_valid(raise_exception=True)
-                    objet = serializer.save()
+                    objet = self._find_existing_person(operation.donnees)
+                    if objet is None:
+                        serializer = PersonneSerializer(
+                            data=operation.donnees,
+                            context={"request": request},
+                        )
+                        serializer.is_valid(raise_exception=True)
+                        objet = serializer.save()
                     resultat = {
                         "type": "PERSONNE",
                         "identifiant": objet.identifiant_interne,
@@ -53,6 +123,8 @@ class OperationSynchronisationViewSet(viewsets.ModelViewSet):
                     )
                     serializer.is_valid(raise_exception=True)
                     objet = serializer.save()
+                    objet.source_collecte = DemandeCarte.SourceCollecte.MOBILE
+                    objet.save(update_fields=("source_collecte",))
                     resultat = {
                         "type": "DEMANDE",
                         "reference": objet.reference,

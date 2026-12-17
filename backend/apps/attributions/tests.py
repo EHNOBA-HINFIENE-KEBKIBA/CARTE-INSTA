@@ -1,3 +1,4 @@
+
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework import status
@@ -11,16 +12,30 @@ from .models import Attribution
 
 class AttributionsApiTests(APITestCase):
     def setUp(self):
-        modele_utilisateur = get_user_model()
-        self.agent = modele_utilisateur.objects.create_user(
+        modele = get_user_model()
+
+        self.agent = modele.objects.create_user(
             email="agent.attributions@example.com",
             password="MotDePasseTresSolide!2026",
+            role=modele.Role.AGENT,
         )
-        self.client.force_authenticate(self.agent)
-        self.personne = Personne.objects.create(nom="Idriss", prenoms="Dina")
+
+        self.administrateur = modele.objects.create_user(
+            email="admin.attributions@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=modele.Role.ADMIN,
+        )
+
+        self.client.force_authenticate(self.administrateur)
+
         self.type_carte = TypeCarte.objects.create(
             nom="Carte étudiante",
             code="CARTE_ETUDIANTE",
+        )
+
+        self.personne = Personne.objects.create(
+            nom="Ali",
+            prenoms="Sarah",
         )
 
     def creer_demande_validee(self):
@@ -35,6 +50,7 @@ class AttributionsApiTests(APITestCase):
 
     def test_creer_attribution_depuis_demande_validee(self):
         demande = self.creer_demande_validee()
+
         reponse = self.client.post(
             reverse("attribution-list"),
             {
@@ -46,7 +62,12 @@ class AttributionsApiTests(APITestCase):
             },
             format="json",
         )
-        self.assertEqual(reponse.status_code, status.HTTP_201_CREATED)
+
+        self.assertEqual(
+            reponse.status_code,
+            status.HTTP_201_CREATED,
+            reponse.data,
+        )
         self.assertTrue(reponse.data["reference"].startswith("ATR-"))
 
     def test_refuser_attribution_depuis_demande_non_validee(self):
@@ -57,6 +78,7 @@ class AttributionsApiTests(APITestCase):
             motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
             agent_responsable=self.agent,
         )
+
         reponse = self.client.post(
             reverse("attribution-list"),
             {
@@ -68,10 +90,16 @@ class AttributionsApiTests(APITestCase):
             },
             format="json",
         )
-        self.assertEqual(reponse.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.assertEqual(
+            reponse.status_code,
+            status.HTTP_400_BAD_REQUEST,
+            reponse.data,
+        )
 
     def test_changement_statut_cree_historique(self):
         demande = self.creer_demande_validee()
+
         attribution = Attribution.objects.create(
             personne=self.personne,
             type_carte=self.type_carte,
@@ -79,14 +107,26 @@ class AttributionsApiTests(APITestCase):
             date_debut_validite="2026-01-01",
             date_fin_validite="2026-12-31",
         )
+
         reponse = self.client.patch(
             reverse("attribution-detail", args=[attribution.pk]),
             {
-                "statut": "ACTIVE",
+                "statut": Attribution.Statut.ACTIVE,
                 "motif_historique": "Carte validée et remise",
             },
             format="json",
         )
-        self.assertEqual(reponse.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(
+            reponse.status_code,
+            status.HTTP_200_OK,
+            reponse.data,
+        )
+
         attribution.refresh_from_db()
+
+        self.assertEqual(
+            attribution.statut,
+            Attribution.Statut.ACTIVE,
+        )
         self.assertEqual(attribution.historique.count(), 1)

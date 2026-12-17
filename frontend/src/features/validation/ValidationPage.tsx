@@ -278,6 +278,7 @@ function CorrectionsModal({
 export function ValidationPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
+  const canControl = ['SUPER_ADMIN', 'ADMIN', 'CONTROLEUR'].includes(user?.role ?? '')
   const canDecideFinally = ['SUPER_ADMIN', 'ADMIN', 'RESPONSABLE_VALIDATION'].includes(
     user?.role ?? '',
   )
@@ -293,21 +294,23 @@ export function ValidationPage() {
   const [modal, setModal] = useState<'control' | 'final' | 'corrections' | null>(null)
   const [refresh, setRefresh] = useState(0)
 
-  const activeTab =
-    searchParams.get('onglet') === 'finale' && canDecideFinally
-      ? 'finale'
-      : 'controle'
+  const requestedTab = searchParams.get('onglet')
+  const activeTab = requestedTab === 'finale' && canDecideFinally
+    ? 'finale'
+    : canControl
+      ? 'controle'
+      : 'finale'
   useEffect(() => {
     let active = true
     Promise.all([
-      fetchAll<CardRequest>('/demandes-cartes/?statut=SOUMISE'),
-      fetchAll<CardRequest>('/demandes-cartes/?statut=EN_ATTENTE_CONTROLE'),
-      fetchAll<CardRequest>('/demandes-cartes/?statut=A_CORRIGER'),
-      fetchAll<CardRequest>('/demandes-cartes/?statut=CONTROLEE'),
-      fetchAll<CardRequest>('/demandes-cartes/?statut=EN_ATTENTE_VALIDATION'),
-      fetchAll<ControlRecord>('/controles/'),
-      fetchAll<Correction>('/corrections/'),
-      fetchAll<FinalDecision>('/validations-finales/'),
+      canControl ? fetchAll<CardRequest>('/demandes-cartes/?statut=SOUMISE') : Promise.resolve([] as CardRequest[]),
+      canControl ? fetchAll<CardRequest>('/demandes-cartes/?statut=EN_ATTENTE_CONTROLE') : Promise.resolve([] as CardRequest[]),
+      canControl ? fetchAll<CardRequest>('/demandes-cartes/?statut=A_CORRIGER') : Promise.resolve([] as CardRequest[]),
+      canDecideFinally ? fetchAll<CardRequest>('/demandes-cartes/?statut=CONTROLEE') : Promise.resolve([] as CardRequest[]),
+      canDecideFinally ? fetchAll<CardRequest>('/demandes-cartes/?statut=EN_ATTENTE_VALIDATION') : Promise.resolve([] as CardRequest[]),
+      canControl ? fetchAll<ControlRecord>('/controles/') : Promise.resolve([] as ControlRecord[]),
+      canControl ? fetchAll<Correction>('/corrections/') : Promise.resolve([] as Correction[]),
+      canDecideFinally ? fetchAll<FinalDecision>('/validations-finales/') : Promise.resolve([] as FinalDecision[]),
       fetchAll<RequestPerson>('/personnes/'),
     ])
       .then(([submitted, waiting, correctionsNeeded, controlled, waitingFinal, controlItems, correctionItems, finalItems, personItems]) => {
@@ -330,7 +333,7 @@ export function ValidationPage() {
     return () => {
       active = false
     }
-  }, [refresh])
+  }, [canControl, canDecideFinally, refresh])
 
   const peopleById = useMemo(() => new Map(people.map((person) => [person.id, person])), [people])
 
@@ -358,7 +361,7 @@ export function ValidationPage() {
         onSelect={(key) => setSearchParams(key === 'controle' ? {} : { onglet: key ?? 'controle' })}
         variant="tabs"
       >
-        <Nav.Item><Nav.Link eventKey="controle">Contrôle interne</Nav.Link></Nav.Item>
+        {canControl && <Nav.Item><Nav.Link eventKey="controle">Contrôle interne</Nav.Link></Nav.Item>}
         {canDecideFinally && <Nav.Item><Nav.Link eventKey="finale">Validation finale</Nav.Link></Nav.Item>}
       </Nav>
       <div className="reference-tab-content">
@@ -372,12 +375,12 @@ export function ValidationPage() {
         </div>
         <div className="reference-table-wrap">
           <Table className="reference-table" hover responsive>
-            <thead><tr><th>Demande / personne</th><th>Date</th><th>Statut</th><th>Dernière décision</th><th>Corrections</th><th aria-label="Actions" /></tr></thead>
+            <thead><tr><th>Demande / personne</th><th>Date</th><th>Statut</th><th>Documents</th><th>Dernière décision</th><th>Corrections</th><th aria-label="Actions" /></tr></thead>
             <tbody>
               {loading ? (
-                <tr><td className="table-state" colSpan={6}><Spinner animation="border" size="sm" /> Chargement…</td></tr>
+                <tr><td className="table-state" colSpan={7}><Spinner animation="border" size="sm" /> Chargement…</td></tr>
               ) : visibleQueue.length === 0 ? (
-                <tr><td className="table-state" colSpan={6}>Aucune demande dans cette file.</td></tr>
+                <tr><td className="table-state" colSpan={7}>Aucune demande dans cette file.</td></tr>
               ) : visibleQueue.map((request) => {
                 const person = peopleById.get(request.personne)
                 const relatedControls = controls.filter((item) => item.demande === request.id)
@@ -389,11 +392,22 @@ export function ValidationPage() {
                     <td><div className="table-primary-text">{request.reference}</div><div className="table-secondary-text">{person ? `${person.prenoms} ${person.nom}` : `Personne #${request.personne}`}</div></td>
                     <td>{request.date_demande}</td>
                     <td><Badge bg={request.statut === 'A_CORRIGER' ? 'warning-subtle' : 'light'} text={request.statut === 'A_CORRIGER' ? 'warning' : 'secondary'}>{requestStatusLabels[request.statut]}</Badge></td>
+                    <td>
+                      {request.documents.length === 0 ? '—' : (
+                        <div className="d-grid gap-1">
+                          {request.documents.map((document) => (
+                            <a href={document.fichier} key={document.id} rel="noreferrer" target="_blank">
+                              {document.libelle}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </td>
                     <td>{lastDecision ? (activeTab === 'controle' ? controlLabels[(lastDecision as ControlRecord).decision] : finalLabels[(lastDecision as FinalDecision).decision]) : '—'}</td>
                     <td>{relatedCorrections.filter((item) => !item.resolue).length} en attente</td>
                     <td className="text-end">
                       <div className="d-flex justify-content-end gap-2">
-                        <Button aria-label={`Gérer les corrections de ${request.reference}`} onClick={() => { setSelected(request); setModal('corrections') }} size="sm" variant="outline-secondary">Corrections</Button>
+                        {canControl && <Button aria-label={`Gérer les corrections de ${request.reference}`} onClick={() => { setSelected(request); setModal('corrections') }} size="sm" variant="outline-secondary">Corrections</Button>}
                         <Button onClick={() => { setSelected(request); setModal(activeTab === 'controle' ? 'control' : 'final') }} size="sm" variant="primary">
                           {activeTab === 'controle' ? 'Contrôler' : 'Décider'}
                         </Button>

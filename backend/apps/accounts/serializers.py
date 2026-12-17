@@ -74,3 +74,14 @@ class CreateUserSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         password = validated_data.pop("password")
         return User.objects.create_user(password=password, **validated_data)
+
+
+class ResetUserPasswordSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_password(self, value):
+        password_validation.validate_password(
+            value,
+            user=self.context.get("user"),
+        )
+        return value
