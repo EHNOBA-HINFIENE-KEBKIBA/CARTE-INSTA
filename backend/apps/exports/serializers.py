@@ -93,6 +93,7 @@ class EnregistrementExportSerializer(serializers.ModelSerializer):
             "utilisateur",
             "format_fichier",
             "nombre_lignes",
+            "criteres",
             "cree_le",
         )
         read_only_fields = fields

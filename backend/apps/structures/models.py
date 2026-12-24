@@ -59,7 +59,7 @@ class Structure(models.Model):
         COMMISSION = "COMMISSION", "Commission"
 
     nom = models.CharField(max_length=150)
-    code = models.CharField(max_length=50, unique=True)
+    code = models.CharField(max_length=50)
     type_structure = models.CharField(max_length=30, choices=Type.choices)
     structure_parente = models.ForeignKey(
         "self",

@@ -130,3 +130,36 @@ class TypesCartesApiTests(APITestCase):
         self.assertEqual(reponse.status_code, status.HTTP_201_CREATED)
         self.assertEqual(reponse.data["categorie"], "CLUB")
         self.assertEqual(reponse.data["configuration_version"], 1)
+
+    def test_configurer_champs_structure_departements_et_filieres(self):
+        response = self.client.post(
+            reverse("type-carte-list"),
+            {
+                "nom": "Carte étudiante avec structures",
+                "code": "CARTE_ETUDIANTE_STRUCTURE",
+                "champs": [
+                    {
+                        "libelle": "Département",
+                        "code": "departement",
+                        "type_champ": "STRUCTURE",
+                        "type_structure": "DEPARTEMENT",
+                        "obligatoire": True,
+                    },
+                    {
+                        "libelle": "Filière",
+                        "code": "filiere",
+                        "type_champ": "STRUCTURE",
+                        "type_structure": "FILIERE",
+                        "obligatoire": True,
+                        "ordre_affichage": 2,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(
+            [field["type_structure"] for field in response.data["champs"]],
+            ["DEPARTEMENT", "FILIERE"],
+        )

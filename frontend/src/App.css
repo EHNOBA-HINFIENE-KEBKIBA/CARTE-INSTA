@@ -120,7 +120,7 @@
 
 .workspace {
   display: grid;
-  min-height: calc(100vh - 76px);
+  height: calc(100vh - 76px);
   grid-template-columns: 258px minmax(0, 1fr);
 }
 
@@ -129,8 +129,10 @@
   top: 76px;
   display: flex;
   height: calc(100vh - 76px);
+  min-height: 0;
   flex-direction: column;
   padding: 24px 16px 16px;
+  overflow-y: auto;
   background: #fff;
   border-right: 1px solid var(--insta-border);
 }
@@ -209,7 +211,10 @@
 .main-content {
   display: flex;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .page-content {
@@ -1083,6 +1088,7 @@
   }
 
   .workspace {
+    height: auto;
     min-height: calc(100vh - 68px);
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1112,6 +1118,11 @@
 
   .page-content {
     padding: 30px 24px 36px;
+  }
+
+  .main-content {
+    min-height: calc(100vh - 68px);
+    overflow-y: visible;
   }
 
   .app-footer {

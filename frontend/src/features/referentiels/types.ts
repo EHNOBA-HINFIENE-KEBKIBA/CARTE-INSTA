@@ -139,6 +139,7 @@ export type CardField = {
   libelle: string
   code: string
   type_champ: CardFieldType
+  type_structure?: StructureType | ''
   obligatoire: boolean
   aide: string
   valeur_defaut: string

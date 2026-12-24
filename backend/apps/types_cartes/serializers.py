@@ -11,6 +11,7 @@ class ChampCarteSerializer(serializers.ModelSerializer):
             "libelle",
             "code",
             "type_champ",
+            "type_structure",
             "obligatoire",
             "aide",
             "valeur_defaut",
@@ -45,6 +46,15 @@ class ChampCarteSerializer(serializers.ModelSerializer):
         ) and not options:
             raise serializers.ValidationError({
                 "options": "Une liste de choix doit contenir au moins une option.",
+            })
+
+        structure_type = valeurs.get(
+            "type_structure",
+            getattr(self.instance, "type_structure", ""),
+        )
+        if type_champ != ChampCarte.TypeChamp.STRUCTURE and structure_type:
+            raise serializers.ValidationError({
+                "type_structure": "Le type de structure ne s'applique qu'à un champ Structure.",
             })
 
         if not code.isidentifier():

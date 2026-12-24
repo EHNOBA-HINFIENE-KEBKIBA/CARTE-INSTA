@@ -74,6 +74,7 @@ export type CardRequest = {
   id: number
   reference: string
   personne: number
+  personne_resume?: PersonOption
   type_carte: number
   campagne: number | null
   origine: string
@@ -92,6 +93,7 @@ export type CardRequest = {
 export type RequestDocument = {
   id: number
   demande: number
+  champ_code: string
   fichier: string
   libelle: string
   ajoute_le: string
@@ -103,11 +105,27 @@ export type PersonOption = {
   nom: string
   prenoms: string
   photographie?: string | null
+  doublons_potentiels?: string[]
+  date_naissance?: string | null
+  lieu_naissance?: string
+  ville_residence?: string
+  nationalite?: string
+  sexe?: 'HOMME' | 'FEMME' | 'AUTRE' | ''
+  telephone?: string
+  email?: string
+  identifiants?: { id: number; type_identifiant: string; valeur: string }[]
 }
 
 export type CampaignCardType = Pick<
   CardType,
-  'id' | 'nom' | 'code' | 'champs' | 'actif' | 'documents_obligatoires'
+  | 'id'
+  | 'nom'
+  | 'code'
+  | 'categorie'
+  | 'champs'
+  | 'actif'
+  | 'photographie_obligatoire'
+  | 'documents_obligatoires'
 >
 
 export const campaignStatusLabels: Record<CampaignStatus, string> = {

@@ -1,4 +1,5 @@
 import csv
+import json
 import zipfile
 from html import escape
 from io import BytesIO, StringIO
@@ -6,6 +7,7 @@ from pathlib import Path
 
 from django.http import HttpResponse
 from django.db.models import Count
+from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -13,6 +15,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.attributions.models import Attribution
+from apps.demandes.models import DemandeCarte
+from apps.structures.utils import structure_et_descendants
 from apps.types_cartes.models import ChampCarte
 from .models import EnregistrementExport, ProfilExport
 from .permissions import PeutExporter
@@ -44,15 +48,37 @@ class ExporterAttributionsView(APIView):
 
         type_carte_id = self._identifiant_filtre(request, "type_carte")
         campagne_id = self._identifiant_filtre(request, "campagne")
+        structure_id = self._identifiant_filtre(request, "structure")
         queryset = self._queryset(request)
         if type_carte_id:
             queryset = queryset.filter(type_carte_id=type_carte_id)
         if campagne_id:
             queryset = queryset.filter(campagne_id=campagne_id)
-
-        if request.query_params.get("inclure_non_valides") != "true":
+        if structure_id:
             queryset = queryset.filter(
-                statut__in=self.statuts_exportables
+                personne__appartenances__structure_id__in=structure_et_descendants(
+                    structure_id
+                )
+            ).distinct()
+        statut = request.query_params.get("statut")
+        if statut:
+            if statut not in Attribution.Statut.values:
+                raise ValidationError({"statut": "Statut d’attribution invalide."})
+            queryset = queryset.filter(statut=statut)
+        personnes = self._identifiants_multiples(request, "personne")
+        if personnes:
+            queryset = queryset.filter(personne_id__in=personnes)
+
+        inclure_non_valides = (
+            request.query_params.get("inclure_non_valides") == "true"
+        )
+        if not inclure_non_valides:
+            queryset = queryset.filter(
+                statut__in=self.statuts_exportables,
+                demande_origine__statut__in=(
+                    DemandeCarte.Statut.VALIDEE,
+                    DemandeCarte.Statut.CONVERTIE,
+                ),
             )
 
         profile_id = request.query_params.get("profil")
@@ -72,7 +98,31 @@ class ExporterAttributionsView(APIView):
             if "format" not in request.query_params:
                 format_fichier = profile.format_fichier
 
-        fields = profile.champs if profile else self.champs_par_defaut
+        if profile:
+            fields = profile.champs
+        elif "champs" in request.query_params:
+            try:
+                fields = json.loads(request.query_params["champs"])
+            except json.JSONDecodeError as erreur:
+                raise ValidationError({"champs": "La sélection de colonnes est invalide."}) from erreur
+            if (
+                not isinstance(fields, list)
+                or not fields
+                or any(
+                    not isinstance(field, dict)
+                    or not isinstance(field.get("code"), str)
+                    or not field["code"].strip()
+                    or not isinstance(field.get("libelle"), str)
+                    or not field["libelle"].strip()
+                    for field in fields
+                )
+            ):
+                raise ValidationError({"champs": "Chaque colonne doit avoir un code et un libellé."})
+            field_codes = [field["code"] for field in fields]
+            if len(set(field_codes)) != len(field_codes):
+                raise ValidationError({"champs": "Les colonnes sélectionnées doivent être uniques."})
+        else:
+            fields = self.champs_par_defaut
         type_ids = set(queryset.values_list("type_carte_id", flat=True))
         configured_fields = {
             f"champ:{champ.code}": champ
@@ -117,6 +167,15 @@ class ExporterAttributionsView(APIView):
             nombre_lignes=len(lignes),
             type_carte_id=type_carte_id,
             campagne_id=campagne_id,
+            criteres={
+                "structure": structure_id,
+                "campagne": campagne_id,
+                "type_carte": type_carte_id,
+                "statut": statut,
+                "personnes": personnes,
+                "inclure_non_valides": inclure_non_valides,
+                "profil": profile.pk if profile else None,
+            },
         )
         reponse = HttpResponse(contenu, content_type=content_type)
         reponse["Content-Disposition"] = (
@@ -124,13 +183,14 @@ class ExporterAttributionsView(APIView):
         )
         return reponse
     statuts_exportables = (
-    Attribution.Statut.PRETE_PRODUCTION,
-    Attribution.Statut.EN_PRODUCTION,
-    Attribution.Statut.PRODUITE,
-    Attribution.Statut.PRETE_DELIVRANCE,
-    Attribution.Statut.DELIVREE,
-    Attribution.Statut.ACTIVE,
-    Attribution.Statut.EXPIREE,
+        Attribution.Statut.EN_PREPARATION,
+        Attribution.Statut.PRETE_PRODUCTION,
+        Attribution.Statut.EN_PRODUCTION,
+        Attribution.Statut.PRODUITE,
+        Attribution.Statut.PRETE_DELIVRANCE,
+        Attribution.Statut.DELIVREE,
+        Attribution.Statut.ACTIVE,
+        Attribution.Statut.EXPIREE,
     )
     champs_fixes = {
         "reference": "Référence",
@@ -214,6 +274,26 @@ class ExporterAttributionsView(APIView):
         return identifiant
 
     @classmethod
+    def _identifiants_multiples(cls, request, nom):
+        valeurs = request.query_params.getlist(nom)
+        if not valeurs:
+            return []
+        resultat = []
+        for valeur in valeurs:
+            try:
+                identifiant = int(valeur)
+            except ValueError as erreur:
+                raise ValidationError({
+                    nom: "Des identifiants numériques sont attendus.",
+                }) from erreur
+            if identifiant < 1:
+                raise ValidationError({
+                    nom: "Les identifiants doivent être positifs.",
+                })
+            resultat.append(identifiant)
+        return list(dict.fromkeys(resultat))
+
+    @classmethod
     def _csv(cls, lignes, headers):
         tampon = StringIO()
         redacteur = csv.writer(tampon)
@@ -231,8 +311,12 @@ class ExporterAttributionsView(APIView):
 
         if format_fichier == "ZIP":
             tampon = BytesIO()
+            dossier_export = f"EXPORT_CARTE_INSTA_{timezone.now():%Y%m%d_%H%M%S}"
             with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr("attributions.csv", cls._csv(lignes, headers).encode("utf-8"))
+                archive.writestr(
+                    f"{dossier_export}/01_DONNEES/attributions.csv",
+                    cls._csv(lignes, headers).encode("utf-8"),
+                )
                 correspondances = StringIO()
                 redacteur = csv.writer(correspondances)
                 redacteur.writerow(("Identifiant personne", "Fichier photo"))
@@ -240,17 +324,26 @@ class ExporterAttributionsView(APIView):
                     photo = carte.personne.photographie
                     if photo:
                         nom_photo = (
-                            f"photos/{carte.personne.identifiant_interne}"
+                            f"02_PHOTOS/{carte.personne.identifiant_interne}"
                             f"{Path(photo.name).suffix.lower()}"
                         )
                         with photo.open("rb") as contenu_photo:
-                            archive.writestr(nom_photo, contenu_photo.read())
+                            archive.writestr(
+                                f"{dossier_export}/{nom_photo}",
+                                contenu_photo.read(),
+                            )
                         redacteur.writerow(
                             (carte.personne.identifiant_interne, nom_photo)
                         )
                 archive.writestr(
-                    "correspondance_photos.csv",
+                    f"{dossier_export}/03_DOCUMENTATION/correspondance_photos.csv",
                     "\ufeff" + correspondances.getvalue(),
+                )
+                archive.writestr(
+                    f"{dossier_export}/03_DOCUMENTATION/Notice_exportation.txt",
+                    "Les fichiers CSV sont dans 01_DONNEES. "
+                    "Les photos sont nommées selon l’identifiant interne dans 02_PHOTOS. "
+                    "Le fichier de correspondance associe chaque personne à sa photo.",
                 )
             return tampon.getvalue(), "application/zip", "zip"
 
@@ -312,6 +405,7 @@ class ApercuExportView(APIView):
         queryset = Attribution.objects.select_related("personne", "type_carte")
         campagne = request.query_params.get("campagne")
         type_carte = request.query_params.get("type_carte")
+        structure = request.query_params.get("structure")
         if campagne:
             queryset = queryset.filter(campagne_id=ExporterAttributionsView._identifiant_filtre(
                 request,
@@ -322,32 +416,100 @@ class ApercuExportView(APIView):
                 request,
                 "type_carte",
             ))
+        if structure:
+            structure_id = ExporterAttributionsView._identifiant_filtre(
+                request,
+                "structure",
+            )
+            queryset = queryset.filter(
+                personne__appartenances__structure_id__in=structure_et_descendants(
+                    structure_id
+                )
+            ).distinct()
+        statut = request.query_params.get("statut")
+        if statut:
+            if statut not in Attribution.Statut.values:
+                raise ValidationError({"statut": "Statut d’attribution invalide."})
+            queryset = queryset.filter(statut=statut)
+        personnes = ExporterAttributionsView._identifiants_multiples(
+            request,
+            "personne",
+        )
+        if personnes:
+            queryset = queryset.filter(personne_id__in=personnes)
 
         non_valides = request.query_params.get("inclure_non_valides") == "true"
         total_query = queryset
         if not non_valides:
-            queryset = queryset.filter(statut__in=ExporterAttributionsView.statuts_exportables)
+            queryset = queryset.filter(
+                statut__in=ExporterAttributionsView.statuts_exportables,
+                demande_origine__statut__in=(
+                    DemandeCarte.Statut.VALIDEE,
+                    DemandeCarte.Statut.CONVERTIE,
+                ),
+            )
         total = queryset.count()
         avec_photo = queryset.exclude(personne__photographie="").count()
         valid_count = total_query.filter(
-            statut__in=ExporterAttributionsView.statuts_exportables
+            statut__in=ExporterAttributionsView.statuts_exportables,
+            demande_origine__statut__in=(
+                DemandeCarte.Statut.VALIDEE,
+                DemandeCarte.Statut.CONVERTIE,
+            ),
         ).count()
         incomplets = 0
+        anomalies = []
         cards = queryset.select_related("demande_origine", "type_carte")
         for card in cards.iterator():
-            required_fields = card.type_carte.champs.filter(
+            required_fields = list(card.type_carte.champs.filter(
                 actif=True,
                 obligatoire=True,
-            ).values_list("code", flat=True)
+            ).values("code", "libelle"))
             data = card.demande_origine.informations_specifiques
-            if any(data.get(code) in (None, "", []) for code in required_fields):
+            missing = [
+                field["libelle"]
+                for field in required_fields
+                if data.get(field["code"]) in (None, "", [])
+            ]
+            if missing:
                 incomplets += 1
+                if len(anomalies) < 50:
+                    anomalies.append({
+                        "type": "DOSSIER_INCOMPLET",
+                        "reference": card.reference,
+                        "identifiant_interne": card.personne.identifiant_interne,
+                        "details": ", ".join(missing),
+                    })
+            if not card.personne.photographie and len(anomalies) < 50:
+                anomalies.append({
+                    "type": "PHOTO_MANQUANTE",
+                    "reference": card.reference,
+                    "identifiant_interne": card.personne.identifiant_interne,
+                    "details": "Aucune photographie n’est enregistrée.",
+                })
         doublons = (
             queryset.values("personne_id")
             .annotate(nombre=Count("id"))
             .filter(nombre__gt=1)
             .count()
         )
+        doublons_liste = list(
+            queryset.values("personne_id")
+            .annotate(nombre=Count("id"))
+            .filter(nombre__gt=1)
+            .values_list("personne_id", flat=True)[:50]
+        )
+        for carte in queryset.filter(personne_id__in=doublons_liste).select_related(
+            "personne"
+        )[:50]:
+            if len(anomalies) >= 50:
+                break
+            anomalies.append({
+                "type": "DOUBLON_POTENTIEL",
+                "reference": carte.reference,
+                "identifiant_interne": carte.personne.identifiant_interne,
+                "details": "Plusieurs attributions existent pour cette personne.",
+            })
         return Response({
             "nombre_selectionne": total,
             "nombre_dossiers": total,
@@ -357,6 +519,8 @@ class ApercuExportView(APIView):
             "photographies_manquantes": total - avec_photo,
             "dossiers_incomplets": incomplets,
             "doublons_potentiels": doublons,
+            "anomalies": anomalies,
+            "anomalies_limitees": len(anomalies) >= 50,
             "inclut_non_valides": non_valides,
         })
 

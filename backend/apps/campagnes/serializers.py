@@ -162,7 +162,8 @@ class CampagneSerializer(serializers.ModelSerializer):
         if (
             instance.statut == Campagne.Statut.ACTIVE
             and status_initial != Campagne.Statut.ACTIVE
-            and not instance.formulaire_snapshot
+            and instance.formulaire_snapshot.get("version")
+            != instance.type_carte.configuration_version
         ):
             instance.formulaire_snapshot = snapshot_formulaire(instance.type_carte)
             instance.formulaire_version = instance.type_carte.configuration_version

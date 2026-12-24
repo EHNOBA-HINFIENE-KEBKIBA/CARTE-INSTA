@@ -107,6 +107,7 @@ class DocumentDemande(models.Model):
         on_delete=models.CASCADE,
         related_name="documents",
     )
+    champ_code = models.CharField(max_length=100, blank=True)
     fichier = models.FileField(upload_to="documents/demandes/")
     libelle = models.CharField(max_length=150)
     ajoute_le = models.DateTimeField(auto_now_add=True)

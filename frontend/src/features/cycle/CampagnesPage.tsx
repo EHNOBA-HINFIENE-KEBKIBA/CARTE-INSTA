@@ -523,6 +523,9 @@ function CampaignModal({
                       </option>
                     ))}
                   </Form.Select>
+                  <Form.Text>
+                    Pour modifier les champs d’un formulaire déjà publié, clôturez la campagne, modifiez le type de carte, puis réactivez-la : la nouvelle version sera publiée.
+                  </Form.Text>
                 </Form.Group>
               </div>
             )}

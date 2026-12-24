@@ -33,6 +33,8 @@ import { ValidationPage } from './features/validation/ValidationPage'
 
 import { PilotagePage } from './features/pilotage/PilotagePage'
 import { VueCentraliseePage } from './features/pilotage/VueCentraliseePage'
+import { ProductionPage } from './features/production/ProductionPage'
+import { DelivrancePage } from './features/production/DelivrancePage'
 
 import { apiRequest } from './shared/api/client'
 
@@ -95,6 +97,16 @@ const exportRoles: UserRole[] = [
   'SUPER_ADMIN',
   'ADMIN',
   'RESPONSABLE_PRODUCTION',
+]
+const productionRoles: UserRole[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'RESPONSABLE_PRODUCTION',
+]
+const deliveryRoles: UserRole[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'AGENT_DELIVRANCE',
 ]
 
 // ======================================================
@@ -196,6 +208,18 @@ const navigationSections: NavigationSection[] = [
         icon: 'bi-download',
         to: '/exportations',
         roles: exportRoles,
+      },
+      {
+        label: 'Impression',
+        icon: 'bi-printer',
+        to: '/production',
+        roles: productionRoles,
+      },
+      {
+        label: 'Délivrance',
+        icon: 'bi-box-arrow-up-right',
+        to: '/delivrance',
+        roles: deliveryRoles,
       },
     ],
   },
@@ -897,6 +921,20 @@ function App() {
             <Route
               element={<PilotagePage initialTab="donnees" />}
               path="exportations"
+            />
+          </Route>
+
+          <Route element={<RequireRole roles={productionRoles} />}>
+            <Route
+              element={<ProductionPage />}
+              path="production"
+            />
+          </Route>
+
+          <Route element={<RequireRole roles={deliveryRoles} />}>
+            <Route
+              element={<DelivrancePage />}
+              path="delivrance"
             />
           </Route>
 

@@ -15,7 +15,7 @@ import { useAuth } from '../auth/useAuth'
 import { apiRequest, downloadApiFile } from '../../shared/api/client'
 import { PageHeading } from '../../shared/components/PageHeading'
 import { apiErrorMessage, fetchAll, requireData } from '../cycle/api'
-import type { Campaign, CampaignCardType } from '../cycle/types'
+import type { Campaign, CampaignCardType, PageResult, PersonOption } from '../cycle/types'
 import type { AuthUser, UserRole } from '../auth/types'
 import type { CardField } from '../referentiels/types'
 
@@ -29,7 +29,62 @@ type DashboardData = {
   recensements_par_campagne: { campagne_id: number | null; campagne__nom: string | null; nombre: number }[]
   recensements_par_type_carte: { type_carte_id: number; type_carte__nom: string; nombre: number }[]
   recensements_par_source: { source_collecte: string; nombre: number }[]
+  recensements_par_structure: { personne__appartenances__structure_id: number; personne__appartenances__structure__nom: string; nombre: number }[]
+  recensements_par_agent: { agent_responsable_id: number; agent_responsable__first_name: string; agent_responsable__last_name: string; agent_responsable__email: string; nombre: number }[]
   evolution_journaliere: { date_demande: string; nombre: number }[]
+  doublons_potentiels: number
+  corrections_effectuees: number
+}
+
+type ReportBarItem = { label: string; value: number }
+
+export function ReportBarChart({
+  title,
+  items,
+}: {
+  title: string
+  items: ReportBarItem[]
+}) {
+  const sortedItems = [...items]
+    .filter((item) => item.value > 0)
+    .sort((left, right) => right.value - left.value)
+  const visibleItems = sortedItems.slice(0, 8)
+  const otherCount = sortedItems.slice(8).reduce((total, item) => total + item.value, 0)
+  if (otherCount > 0) visibleItems.push({ label: 'Autres', value: otherCount })
+  const maximum = Math.max(...visibleItems.map((item) => item.value), 1)
+
+  return (
+    <div aria-label={`Comparaison ${title}`} role="group">
+      {visibleItems.length === 0 ? (
+        <p className="small text-secondary mb-0">Aucune donnée.</p>
+      ) : (
+        <div className="d-grid gap-3">
+          {visibleItems.map((item, index) => (
+            <div key={`${item.label}-${index}`}>
+              <div className="d-flex justify-content-between gap-2 small mb-1">
+                <span className="text-break">{item.label}</span>
+                <strong>{item.value.toLocaleString('fr-FR')}</strong>
+              </div>
+              <div
+                aria-label={`${item.label} : ${item.value}`}
+                aria-valuemax={maximum}
+                aria-valuemin={0}
+                aria-valuenow={item.value}
+                className="progress"
+                role="progressbar"
+                style={{ height: '0.55rem' }}
+              >
+                <div
+                  className="progress-bar"
+                  style={{ width: `${(item.value / maximum) * 100}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 type ExportRecord = {
@@ -40,6 +95,7 @@ type ExportRecord = {
   utilisateur: number
   format_fichier: string
   nombre_lignes: number
+  criteres: Record<string, unknown>
   cree_le: string
 }
 
@@ -60,6 +116,8 @@ type ExportPreview = {
   photographies_manquantes: number
   dossiers_incomplets: number
   doublons_potentiels: number
+  anomalies: { type: string; reference: string; identifiant_interne: string; details: string }[]
+  anomalies_limitees: boolean
   inclut_non_valides: boolean
 }
 
@@ -109,6 +167,22 @@ type ActivityLog = {
   adresse_ip: string | null
   cree_le: string
 }
+
+type ExportField = { code: string; libelle: string }
+
+const exportStatuses = [
+  ['EN_PREPARATION', 'En préparation (dossier validé)'],
+  ['PRETE_PRODUCTION', 'Prête pour production'],
+  ['EN_PRODUCTION', 'En production'],
+  ['PRODUITE', 'Produite'],
+  ['PRETE_DELIVRANCE', 'Prête à être délivrée'],
+  ['DELIVREE', 'Délivrée'],
+  ['ACTIVE', 'Active'],
+  ['EXPIREE', 'Expirée'],
+  ['SUSPENDUE', 'Suspendue'],
+  ['REMPLACEE', 'Remplacée'],
+  ['ANNULEE', 'Annulée'],
+] as const
 
 const userRoles: UserRole[] = [
   'SUPER_ADMIN',
@@ -270,7 +344,21 @@ function ReportsPanel() {
     { label: 'Recensements', value: data?.total_demandes },
     { label: 'Validés', value: data?.demandes_par_statut.VALIDEE ?? data?.demandes_par_statut.CONVERTIE ?? 0 },
     { label: 'À corriger', value: data?.demandes_par_statut.A_CORRIGER ?? 0 },
+    { label: 'Doublons potentiels', value: data?.doublons_potentiels ?? 0 },
+    { label: 'Corrections effectuées', value: data?.corrections_effectuees ?? 0 },
   ]
+
+  async function downloadReport(format: 'pdf' | 'xlsx') {
+    const params = new URLSearchParams({ format })
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value) params.set(key, value)
+    })
+    try {
+      await downloadApiFile(`/rapports/export/?${params}`)
+    } catch (downloadError) {
+      setError(apiErrorMessage(downloadError))
+    }
+  }
 
   return (
     <section>
@@ -351,7 +439,11 @@ function ReportsPanel() {
               </Form.Group>
             </div>
             <div className="col-md-4 d-flex align-items-end">
-              <Button onClick={() => setRefresh((current) => current + 1)} variant="outline-secondary">Actualiser les rapports</Button>
+              <div className="d-flex flex-wrap gap-2">
+                <Button onClick={() => setRefresh((current) => current + 1)} variant="outline-secondary">Actualiser</Button>
+                <Button onClick={() => void downloadReport('pdf')} variant="outline-primary">Télécharger PDF</Button>
+                <Button onClick={() => void downloadReport('xlsx')} variant="outline-primary">Télécharger Excel</Button>
+              </div>
             </div>
           </div>
         </Card.Body>
@@ -372,25 +464,39 @@ function ReportsPanel() {
             {[
               {
                 title: 'Par campagne',
-                rows: data.recensements_par_campagne.map((item) => [item.campagne__nom ?? 'Sans campagne', item.nombre]),
+                items: data.recensements_par_campagne.map((item) => ({ label: item.campagne__nom ?? 'Sans campagne', value: item.nombre })),
               },
               {
                 title: 'Par type de carte',
-                rows: data.recensements_par_type_carte.map((item) => [item.type_carte__nom, item.nombre]),
+                items: data.recensements_par_type_carte.map((item) => ({ label: item.type_carte__nom, value: item.nombre })),
               },
               {
                 title: 'Par source de collecte',
-                rows: data.recensements_par_source.map((item) => [item.source_collecte, item.nombre]),
+                items: data.recensements_par_source.map((item) => ({ label: item.source_collecte, value: item.nombre })),
+              },
+              {
+                title: 'Par statut',
+                items: Object.entries(data.demandes_par_statut).map(([statut, nombre]) => ({
+                  label: statut.replaceAll('_', ' '),
+                  value: nombre,
+                })),
+              },
+              {
+                title: 'Par structure',
+                items: data.recensements_par_structure.map((item) => ({ label: item.personne__appartenances__structure__nom, value: item.nombre })),
+              },
+              {
+                title: 'Activité des agents',
+                items: data.recensements_par_agent.map((item) => ({
+                  label: [item.agent_responsable__first_name, item.agent_responsable__last_name].filter(Boolean).join(' ') || item.agent_responsable__email,
+                  value: item.nombre,
+                })),
               },
             ].map((group) => (
               <div className="col-lg-4" key={group.title}>
                 <Card className="h-100"><Card.Body>
                   <h2 className="h6">{group.title}</h2>
-                  {group.rows.length === 0 ? <p className="small text-secondary mb-0">Aucune donnée.</p> : group.rows.map(([label, count]) => (
-                    <div className="d-flex justify-content-between border-bottom py-2 small" key={String(label)}>
-                      <span>{label}</span><strong>{Number(count).toLocaleString('fr-FR')}</strong>
-                    </div>
-                  ))}
+                  <ReportBarChart items={group.items} title={group.title.toLowerCase()} />
                 </Card.Body></Card>
               </div>
             ))}
@@ -415,12 +521,18 @@ function ReportsPanel() {
 function DataOperationsPanel({ role }: { role: UserRole }) {
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [cardTypes, setCardTypes] = useState<CampaignCardType[]>([])
+  const [structures, setStructures] = useState<{ id: number; nom: string }[]>([])
   const [exports, setExports] = useState<ExportRecord[]>([])
   const [profiles, setProfiles] = useState<ExportProfile[]>([])
   const [imports, setImports] = useState<ImportHistory[]>([])
   const [format, setFormat] = useState('CSV')
   const [campaign, setCampaign] = useState('')
   const [cardType, setCardType] = useState('')
+  const [structure, setStructure] = useState('')
+  const [exportStatus, setExportStatus] = useState('')
+  const [personSearch, setPersonSearch] = useState('')
+  const [personResults, setPersonResults] = useState<PersonOption[]>([])
+  const [selectedPersons, setSelectedPersons] = useState<PersonOption[]>([])
   const [profile, setProfile] = useState('')
   const [profileName, setProfileName] = useState('')
   const [includeUnvalidated, setIncludeUnvalidated] = useState(false)
@@ -449,16 +561,18 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
     Promise.all([
       fetchAll<Campaign>('/campagnes/'),
       fetchAll<CampaignCardType>('/types-cartes/'),
+      fetchAll<{ id: number; nom: string }>('/structures/'),
       fetchAll<ExportRecord>('/exports/historique/'),
       fetchAll<ExportProfile>('/exports/profils/'),
       canImport
         ? apiRequest<ImportHistory[]>('/importations/personnes/').then((items) => items ?? [])
         : Promise.resolve([] as ImportHistory[]),
     ])
-      .then(([campaignItems, cardTypeItems, exportItems, profileItems, importItems]) => {
+      .then(([campaignItems, cardTypeItems, structureItems, exportItems, profileItems, importItems]) => {
         if (active) {
           setCampaigns(campaignItems)
           setCardTypes(cardTypeItems)
+          setStructures(structureItems)
           setExports(exportItems)
           setProfiles(profileItems)
           if (canImport) setImports(importItems)
@@ -470,6 +584,33 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
     return () => { active = false }
   }, [canImport, refresh])
 
+  function updateSelectedFields(
+    update: (current: ExportField[]) => ExportField[],
+  ) {
+    setProfile('')
+    setSelectedFields(update)
+  }
+
+  async function searchExportPeople() {
+    const query = personSearch.trim()
+    if (!query) {
+      setPersonResults([])
+      return
+    }
+    setWorking(true)
+    setError(null)
+    try {
+      const response = requireData(await apiRequest<PageResult<PersonOption>>(
+        `/personnes/?recherche=${encodeURIComponent(query)}`,
+      ))
+      setPersonResults(response.results)
+    } catch (searchError) {
+      setError(apiErrorMessage(searchError))
+    } finally {
+      setWorking(false)
+    }
+  }
+
   async function exportData() {
     setWorking(true)
     setError(null)
@@ -477,7 +618,11 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
     const params = new URLSearchParams({ format })
     if (campaign) params.set('campagne', campaign)
     if (cardType) params.set('type_carte', cardType)
+    if (structure) params.set('structure', structure)
+    if (exportStatus) params.set('statut', exportStatus)
+    selectedPersons.forEach((person) => params.append('personne', String(person.id)))
     if (profile) params.set('profil', profile)
+    else if (selectedFields.length) params.set('champs', JSON.stringify(selectedFields))
     if (includeUnvalidated) params.set('inclure_non_valides', 'true')
     try {
       await downloadApiFile(`/exports/attributions/?${params}`)
@@ -496,6 +641,9 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
     const params = new URLSearchParams()
     if (campaign) params.set('campagne', campaign)
     if (cardType) params.set('type_carte', cardType)
+    if (structure) params.set('structure', structure)
+    if (exportStatus) params.set('statut', exportStatus)
+    selectedPersons.forEach((person) => params.append('personne', String(person.id)))
     if (includeUnvalidated) params.set('inclure_non_valides', 'true')
     try {
       setPreviewExport(requireData(await apiRequest<ExportPreview>(
@@ -603,7 +751,7 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
             <div className="col-lg-6">
               <Card className="h-100">
                 <Card.Body>
-                  <h2 className="h6 mb-3">Exporter les attributions</h2>
+                  <h2 className="h6 mb-3">Exporter les données</h2>
                   <div className="row g-3">
                     <div className="col-sm-3">
                       <Form.Group controlId="export-format">
@@ -616,7 +764,10 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                     <div className="col-sm-3">
                       <Form.Group controlId="export-campaign">
                         <Form.Label>Campagne</Form.Label>
-                        <Form.Select onChange={(event) => setCampaign(event.target.value)} value={campaign}>
+                        <Form.Select onChange={(event) => {
+                          setCampaign(event.target.value)
+                          setPreviewExport(null)
+                        }} value={campaign}>
                           <option value="">Toutes</option>
                           {campaigns.map((item) => <option key={item.id} value={item.id}>{item.reference}</option>)}
                         </Form.Select>
@@ -625,9 +776,38 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                     <div className="col-sm-3">
                       <Form.Group controlId="export-card-type">
                         <Form.Label>Type de carte</Form.Label>
-                        <Form.Select onChange={(event) => setCardType(event.target.value)} value={cardType}>
+                        <Form.Select onChange={(event) => {
+                          setCardType(event.target.value)
+                          setProfile('')
+                          setSelectedFields((current) => current.filter((field) => !field.code.startsWith('champ:')))
+                          setPreviewExport(null)
+                        }} value={cardType}>
                           <option value="">Tous</option>
                           {cardTypes.map((item) => <option key={item.id} value={item.id}>{item.nom}</option>)}
+                        </Form.Select>
+                      </Form.Group>
+                    </div>
+                    <div className="col-sm-3">
+                      <Form.Group controlId="export-structure">
+                        <Form.Label>Structure</Form.Label>
+                        <Form.Select onChange={(event) => {
+                          setStructure(event.target.value)
+                          setPreviewExport(null)
+                        }} value={structure}>
+                          <option value="">Toutes</option>
+                          {structures.map((item) => <option key={item.id} value={item.id}>{item.nom}</option>)}
+                        </Form.Select>
+                      </Form.Group>
+                    </div>
+                    <div className="col-sm-3">
+                      <Form.Group controlId="export-status">
+                        <Form.Label>État de la carte</Form.Label>
+                        <Form.Select onChange={(event) => {
+                          setExportStatus(event.target.value)
+                          setPreviewExport(null)
+                        }} value={exportStatus}>
+                          <option value="">Tous les états exportables</option>
+                          {exportStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                         </Form.Select>
                       </Form.Group>
                     </div>
@@ -640,6 +820,58 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                         </Form.Select>
                       </Form.Group>
                     </div>
+                  </div>
+                  <div className="mt-3 rounded border p-3">
+                    <Form.Label htmlFor="export-person-search">Limiter à des personnes</Form.Label>
+                    <div className="d-flex gap-2">
+                      <Form.Control
+                        id="export-person-search"
+                        onChange={(event) => setPersonSearch(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            void searchExportPeople()
+                          }
+                        }}
+                        placeholder="Nom, matricule ou identifiant interne…"
+                        value={personSearch}
+                      />
+                      <Button disabled={working || !personSearch.trim()} onClick={() => void searchExportPeople()} variant="outline-secondary">
+                        Rechercher
+                      </Button>
+                    </div>
+                    {personResults.length > 0 && (
+                      <div className="mt-2">
+                        {personResults.map((person) => {
+                          const checked = selectedPersons.some((item) => item.id === person.id)
+                          return (
+                            <Form.Check
+                              checked={checked}
+                              id={`export-person-${person.id}`}
+                              key={person.id}
+                              label={`${person.prenoms} ${person.nom} · ${person.identifiant_interne}`}
+                              onChange={(event) => {
+                                setSelectedPersons((current) =>
+                                  event.target.checked
+                                    ? [...current, person]
+                                    : current.filter((item) => item.id !== person.id),
+                                )
+                                setPreviewExport(null)
+                              }}
+                            />
+                          )
+                        })}
+                      </div>
+                    )}
+                    {selectedPersons.length > 0 && (
+                      <div className="d-flex flex-wrap align-items-center gap-2 mt-2">
+                        <span className="small text-secondary">{selectedPersons.length} personne(s) sélectionnée(s)</span>
+                        <Button onClick={() => {
+                          setSelectedPersons([])
+                          setPreviewExport(null)
+                        }} size="sm" variant="link">Effacer la sélection</Button>
+                      </div>
+                    )}
                   </div>
                   <div className="mt-3 rounded border p-3">
                     <div className="d-flex justify-content-between align-items-center gap-2">
@@ -673,7 +905,7 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                               checked={checked}
                               id={`export-field-${field.code}`}
                               label={field.libelle}
-                              onChange={(event) => setSelectedFields((current) =>
+                              onChange={(event) => updateSelectedFields((current) =>
                                 event.target.checked
                                   ? [...current, field]
                                   : current.filter((item) => item.code !== field.code),
@@ -687,7 +919,7 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                       <div className="d-flex align-items-center gap-2 mt-2" key={field.code}>
                         <Form.Control
                           aria-label={`Nom de colonne ${field.code}`}
-                          onChange={(event) => setSelectedFields((current) => current.map((item) =>
+                          onChange={(event) => updateSelectedFields((current) => current.map((item) =>
                             item.code === field.code ? { ...item, libelle: event.target.value } : item,
                           ))}
                           size="sm"
@@ -696,7 +928,7 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                         <Button
                           aria-label={`Déplacer ${field.libelle} vers le haut`}
                           disabled={index === 0}
-                          onClick={() => setSelectedFields((current) => {
+                          onClick={() => updateSelectedFields((current) => {
                             const next = [...current]
                             ;[next[index - 1], next[index]] = [next[index], next[index - 1]]
                             return next
@@ -709,7 +941,7 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                         <Button
                           aria-label={`Déplacer ${field.libelle} vers le bas`}
                           disabled={index === selectedFields.length - 1}
-                          onClick={() => setSelectedFields((current) => {
+                          onClick={() => updateSelectedFields((current) => {
                             const next = [...current]
                             ;[next[index], next[index + 1]] = [next[index + 1], next[index]]
                             return next
@@ -745,7 +977,10 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                     checked={includeUnvalidated}
                     id="export-include-unvalidated"
                     label="Inclure les dossiers non validés (dérogation)"
-                    onChange={(event) => setIncludeUnvalidated(event.target.checked)}
+                    onChange={(event) => {
+                      setIncludeUnvalidated(event.target.checked)
+                      setPreviewExport(null)
+                    }}
                   />
                   {includeUnvalidated && <Alert className="mt-2 mb-0" variant="warning">Les dossiers non validés seront inclus dans ce fichier.</Alert>}
                   <Button className="mt-3 me-2" disabled={working} onClick={() => void loadExportPreview()} variant="outline-primary">
@@ -755,6 +990,7 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                     {working ? <Spinner animation="border" size="sm" /> : <><i aria-hidden="true" className="bi bi-download me-2" />Télécharger l’export</>}
                   </Button>
                   {previewExport && (
+                    <>
                     <div className="row g-2 mt-2">
                       {[
                         ['Personnes sélectionnées', previewExport.nombre_selectionne],
@@ -772,11 +1008,41 @@ function DataOperationsPanel({ role }: { role: UserRole }) {
                         </div>
                       ))}
                     </div>
+                    {previewExport.anomalies.length > 0 && (
+                      <Alert className="mt-3 mb-0" variant="warning">
+                        <strong>Anomalies détectées</strong>
+                        <ul className="mb-0 mt-2">
+                          {previewExport.anomalies.slice(0, 10).map((anomaly, index) => (
+                            <li key={`${anomaly.reference}-${anomaly.type}-${index}`}>
+                              {anomaly.type.replaceAll('_', ' ')} · {anomaly.reference} · {anomaly.identifiant_interne} — {anomaly.details}
+                            </li>
+                          ))}
+                        </ul>
+                        {previewExport.anomalies_limitees && <small className="d-block mt-2">La liste est limitée aux 50 premières anomalies.</small>}
+                      </Alert>
+                    )}
+                    </>
                   )}
                   <h3 className="h6 mt-4">Historique des exports</h3>
                   <Table responsive size="sm">
-                    <thead><tr><th>Référence</th><th>Format</th><th>Lignes</th><th>Date</th></tr></thead>
-                    <tbody>{exports.slice(0, 5).map((item) => <tr key={item.id}><td>{item.reference}</td><td>{item.format_fichier}</td><td>{item.nombre_lignes}</td><td>{new Date(item.cree_le).toLocaleDateString('fr-FR')}</td></tr>)}</tbody>
+                    <thead><tr><th>Référence</th><th>Format</th><th>Lignes</th><th>Critères</th><th>Date</th></tr></thead>
+                    <tbody>
+                      {exports.slice(0, 5).map((item) => {
+                        const criteria = Object.entries(item.criteres ?? {})
+                          .filter(([, value]) => value !== null && value !== undefined && value !== false && (!Array.isArray(value) || value.length > 0))
+                          .map(([key, value]) => `${key.replaceAll('_', ' ')}: ${Array.isArray(value) ? value.join(', ') : String(value)}`)
+                          .join(' · ')
+                        return (
+                          <tr key={item.id}>
+                            <td>{item.reference}</td>
+                            <td>{item.format_fichier}</td>
+                            <td>{item.nombre_lignes}</td>
+                            <td>{criteria || 'Aucun filtre'}</td>
+                            <td>{new Date(item.cree_le).toLocaleDateString('fr-FR')}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
                   </Table>
                 </Card.Body>
               </Card>

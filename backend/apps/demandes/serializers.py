@@ -1,8 +1,11 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from django.db.models import Q
 from rest_framework import serializers
 
+from apps.accounts.models import User
+from apps.structures.utils import structure_et_descendants
 from apps.types_cartes.models import ChampCarte
 from .models import DemandeCarte, DocumentDemande
 
@@ -10,12 +13,53 @@ from .models import DemandeCarte, DocumentDemande
 class DocumentDemandeSerializer(serializers.ModelSerializer):
     class Meta:
         model = DocumentDemande
-        fields = ("id", "demande", "fichier", "libelle", "ajoute_le")
+        fields = ("id", "demande", "champ_code", "fichier", "libelle", "ajoute_le")
         read_only_fields = ("id", "ajoute_le")
+
+    def validate(self, valeurs):
+        fichier = valeurs.get("fichier")
+        demande = valeurs.get("demande", getattr(self.instance, "demande", None))
+        champ_code = valeurs.get("champ_code", "").strip()
+        extensions = {".pdf", ".jpg", ".jpeg", ".png"}
+        extension = fichier.name.lower().rsplit(".", 1)[-1] if fichier and "." in fichier.name else ""
+        if not fichier or f".{extension}" not in extensions:
+            raise serializers.ValidationError({
+                "fichier": "Formats autorisés : PDF, JPEG ou PNG.",
+            })
+        max_size = 10 * 1024 * 1024
+        if champ_code:
+            champ = demande.type_carte.champs.filter(
+                code=champ_code,
+                actif=True,
+                type_champ__in=(
+                    ChampCarte.TypeChamp.PHOTO,
+                    ChampCarte.TypeChamp.FICHIER,
+                ),
+            ).first()
+            if not champ:
+                raise serializers.ValidationError({
+                    "champ_code": "Ce champ fichier n'est pas configuré pour le type de carte.",
+                })
+            if champ.type_champ == ChampCarte.TypeChamp.PHOTO and extension not in {
+                "jpg",
+                "jpeg",
+                "png",
+            }:
+                raise serializers.ValidationError({
+                    "fichier": "Une photographie doit être au format JPEG ou PNG.",
+                })
+            if champ.type_champ == ChampCarte.TypeChamp.PHOTO:
+                max_size = 5 * 1024 * 1024
+        if fichier.size > max_size:
+            raise serializers.ValidationError({
+                "fichier": f"La taille maximale est de {max_size // (1024 * 1024)} Mo.",
+            })
+        return valeurs
 
 
 class DemandeCarteSerializer(serializers.ModelSerializer):
     documents = DocumentDemandeSerializer(many=True, read_only=True)
+    personne_resume = serializers.SerializerMethodField()
 
     class Meta:
         model = DemandeCarte
@@ -23,6 +67,7 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
             "id",
             "reference",
             "personne",
+            "personne_resume",
             "type_carte",
             "campagne",
             "origine",
@@ -45,6 +90,16 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
             "cree_le",
             "modifie_le",
         )
+
+    def get_personne_resume(self, instance):
+        personne = instance.personne
+        return {
+            "id": personne.pk,
+            "identifiant_interne": personne.identifiant_interne,
+            "nom": personne.nom,
+            "prenoms": personne.prenoms,
+            "photographie": personne.photographie.url if personne.photographie else None,
+        }
 
     def validate(self, valeurs):
         type_carte = valeurs.get(
@@ -76,6 +131,34 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
             ).exclude(statut__in=(DemandeCarte.Statut.ANNULEE, DemandeCarte.Statut.REFUSEE)).exists():
                 raise serializers.ValidationError({
                     "non_field_errors": "Un dossier ordinaire existe déjà pour cette personne dans cette campagne.",
+                })
+        utilisateur = self.context["request"].user
+        if utilisateur.is_authenticated and utilisateur.role == User.Role.AGENT:
+            if self.instance:
+                champs_modifiables = {"statut", "informations_specifiques"}
+                champs_interdits = set(valeurs) - champs_modifiables
+                if champs_interdits:
+                    raise serializers.ValidationError({
+                        "non_field_errors": (
+                            "Un agent peut uniquement corriger les informations "
+                            "spécifiques d’un dossier et le renvoyer."
+                        ),
+                    })
+            if not campagne or not campagne.affectations.filter(agent=utilisateur).exists():
+                raise serializers.ValidationError({
+                    "campagne": "Vous n’êtes pas affecté à cette campagne.",
+                })
+            if self.instance and self.instance.statut != DemandeCarte.Statut.A_CORRIGER:
+                raise serializers.ValidationError({
+                    "statut": "Seuls vos dossiers à corriger peuvent être renvoyés.",
+                })
+            statut_cible = valeurs.get("statut")
+            if statut_cible and statut_cible not in {
+                DemandeCarte.Statut.SOUMISE,
+                DemandeCarte.Statut.EN_ATTENTE_CONTROLE,
+            }:
+                raise serializers.ValidationError({
+                    "statut": "Un agent ne peut pas valider ni refuser un dossier.",
                 })
         informations = valeurs.get(
             "informations_specifiques",
@@ -161,6 +244,12 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
             elif champ.type_champ == ChampCarte.TypeChamp.BOOLEEN:
                 if not isinstance(valeur, bool):
                     erreurs[code] = "Choisissez Oui ou Non."
+            elif champ.type_champ in (
+                ChampCarte.TypeChamp.PHOTO,
+                ChampCarte.TypeChamp.FICHIER,
+            ):
+                if not isinstance(valeur, str) or not valeur.strip():
+                    erreurs[code] = "Ajoutez le fichier demandé."
             elif champ.type_champ == ChampCarte.TypeChamp.STRUCTURE:
                 try:
                     identifiant = int(valeur)
@@ -169,8 +258,19 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
                 else:
                     from apps.structures.models import Structure
 
-                    if not Structure.objects.filter(pk=identifiant, active=True).exists():
-                        erreurs[code] = "Sélectionnez une structure active."
+                    structure = Structure.objects.filter(
+                        pk=identifiant,
+                        active=True,
+                    ).filter(
+                        Q(type_carte__isnull=True) | Q(type_carte=type_carte)
+                    ).first()
+                    if not structure:
+                        erreurs[code] = "Sélectionnez une structure active configurée pour ce type de carte."
+                    elif (
+                        champ.type_structure
+                        and structure.type_structure != champ.type_structure
+                    ):
+                        erreurs[code] = "Sélectionnez une structure du type attendu."
 
         if erreurs:
             raise serializers.ValidationError({
@@ -178,10 +278,12 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
             })
 
         if campagne:
-            autorises = list(
+            autorises = set(
                 campagne.elements_structure_autorises.values_list("structure_id", flat=True)
             )
             if autorises:
+                for identifiant in tuple(autorises):
+                    autorises.update(structure_et_descendants(identifiant))
                 for code, champ in champs.items():
                     if champ.type_champ == ChampCarte.TypeChamp.STRUCTURE:
                         valeur = informations.get(code)
@@ -213,4 +315,6 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
         validated_data["agent_responsable"] = (
             utilisateur if utilisateur.is_authenticated else None
         )
+        if utilisateur.is_authenticated and utilisateur.role == User.Role.AGENT:
+            validated_data["statut"] = DemandeCarte.Statut.SOUMISE
         return super().create(validated_data)

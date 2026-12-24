@@ -41,6 +41,19 @@ class TypeCarte(models.Model):
 
 
 class ChampCarte(models.Model):
+    class TypeStructure(models.TextChoices):
+        ETABLISSEMENT = "ETABLISSEMENT", "Établissement"
+        FACULTE = "FACULTE", "Faculté"
+        DEPARTEMENT = "DEPARTEMENT", "Département"
+        FILIERE = "FILIERE", "Filière"
+        NIVEAU = "NIVEAU", "Niveau"
+        SERVICE = "SERVICE", "Service"
+        DIRECTION = "DIRECTION", "Direction"
+        ORGANISATION = "ORGANISATION", "Organisation"
+        CLUB = "CLUB", "Club"
+        ASSOCIATION = "ASSOCIATION", "Association"
+        COMMISSION = "COMMISSION", "Commission"
+
     class TypeChamp(models.TextChoices):
         TEXTE = "TEXTE", "Texte"
         TEXTE_LONG = "TEXTE_LONG", "Texte long"
@@ -68,6 +81,11 @@ class ChampCarte(models.Model):
     type_champ = models.CharField(
         max_length=20,
         choices=TypeChamp.choices,
+    )
+    type_structure = models.CharField(
+        max_length=30,
+        choices=TypeStructure.choices,
+        blank=True,
     )
     obligatoire = models.BooleanField(default=False)
     aide = models.CharField(max_length=300, blank=True)

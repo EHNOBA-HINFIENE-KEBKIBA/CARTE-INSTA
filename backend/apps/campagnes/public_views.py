@@ -116,6 +116,7 @@ class FormulairePublicCampagneView(APIView):
                     "code",
                     "libelle",
                     "type_champ",
+                    "type_structure",
                     "obligatoire",
                     "options",
                 )
@@ -135,6 +136,10 @@ class FormulairePublicCampagneView(APIView):
             })
 
         errors = {}
+        available_structure_types = dict(
+            FormulairePublicCampagneView._structures_pour_campagne(campagne)
+            .values_list("pk", "type_structure")
+        )
         for field in snapshot_fields:
             code = field["code"]
             value = informations.get(code)
@@ -160,6 +165,22 @@ class FormulairePublicCampagneView(APIView):
                     date.fromisoformat(str(value))
                 except (TypeError, ValueError):
                     errors[code] = "Saisissez une date au format AAAA-MM-JJ."
+            elif field_type == ChampCarte.TypeChamp.STRUCTURE:
+                try:
+                    structure_id = int(value)
+                except (TypeError, ValueError):
+                    errors[code] = "Sélectionnez une structure configurée."
+                else:
+                    if (
+                        isinstance(value, bool)
+                        or structure_id not in available_structure_types
+                    ):
+                        errors[code] = "Sélectionnez une structure configurée pour cette campagne."
+                    elif (
+                        field.get("type_structure")
+                        and available_structure_types[structure_id] != field["type_structure"]
+                    ):
+                        errors[code] = "Sélectionnez une structure du type attendu."
 
         if errors:
             raise ValidationError({
@@ -322,6 +343,36 @@ class FormulairePublicCampagneView(APIView):
                 ).first()
 
         if person:
+            fields = (
+                "nom",
+                "prenoms",
+                "sexe",
+                "date_naissance",
+                "lieu_naissance",
+                "nationalite",
+                "ville_residence",
+                "telephone",
+                "email",
+                "photographie",
+            )
+            changed_fields = []
+            for field in fields:
+                value = values.get(field)
+                if value not in (None, "") and getattr(person, field) != value:
+                    setattr(person, field, value)
+                    changed_fields.append(field)
+            if changed_fields:
+                person.save(update_fields=changed_fields)
+            if matricule and not IdentifiantPersonne.objects.filter(
+                personne=person,
+                type_identifiant=IdentifiantPersonne.Type.MATRICE_ETUDIANT,
+                valeur__iexact=matricule,
+            ).exists():
+                IdentifiantPersonne.objects.create(
+                    personne=person,
+                    type_identifiant=IdentifiantPersonne.Type.MATRICE_ETUDIANT,
+                    valeur=matricule,
+                )
             return person
 
         person = Personne.objects.create(

@@ -23,6 +23,7 @@ import { apiRequest } from '../../shared/api/client'
 import { PageHeading } from '../../shared/components/PageHeading'
 import { PaginationControls } from '../../shared/components/PaginationControls'
 import { apiErrorMessage, type PageResult } from './api'
+import { inferStructureFieldType } from './structureFieldType'
 
 import {
   cardFieldTypeLabels,
@@ -133,6 +134,7 @@ function createField(order: number): EditableField {
     libelle: '',
     code: '',
     type_champ: 'TEXTE',
+    type_structure: '',
     obligatoire: false,
     aide: '',
     valeur_defaut: '',
@@ -214,6 +216,10 @@ function validateFields(fields: CardField[]): string | null {
       return `Le champ « ${field.libelle} » doit posséder au moins une option.`
     }
 
+    if (field.type_champ === 'STRUCTURE' && !field.type_structure) {
+      return `Choisissez le type de structure associé au champ « ${field.libelle} ».`
+    }
+
     if (
       field.longueur_minimale !== null &&
       field.longueur_maximale !== null &&
@@ -285,6 +291,7 @@ function TypeCarteModal({
     item?.champs.map((field) => ({
       ...field,
       uid: newFieldUid(),
+      type_structure: field.type_structure || inferStructureFieldType(field.code, field.libelle) || '',
       options: [...field.options],
     })) ?? [],
   )
@@ -365,6 +372,48 @@ function TypeCarteModal({
     setCompletedFields((current) =>
       current.filter((id) => id !== uid),
     )
+  }
+
+  function updateFieldIdentity(
+    uid: string,
+    key: 'libelle' | 'code',
+    value: string,
+  ) {
+    setFields((current) =>
+      current.map((field) => {
+        if (field.uid !== uid) return field
+        const updated = { ...field, [key]: value }
+        return field.type_champ === 'STRUCTURE' && !field.type_structure
+          ? {
+              ...updated,
+              type_structure: inferStructureFieldType(updated.code, updated.libelle) ?? '',
+            }
+          : updated
+      }),
+    )
+    setCompletedFields((current) => current.filter((id) => id !== uid))
+  }
+
+  function updateFieldType(uid: string, type: CardFieldType) {
+    setFields((current) =>
+      current.map((field) => {
+        if (field.uid !== uid) return field
+        if (type === 'STRUCTURE') {
+          return {
+            ...field,
+            type_champ: type,
+            type_structure:
+              field.type_structure ||
+              inferStructureFieldType(field.code, field.libelle) ||
+              '',
+            options: [],
+            valeur_defaut: '',
+          }
+        }
+        return { ...field, type_champ: type, type_structure: '' }
+      }),
+    )
+    setCompletedFields((current) => current.filter((id) => id !== uid))
   }
 
   function updateLevel<K extends keyof StructureLevel>(
@@ -1109,6 +1158,11 @@ function TypeCarteModal({
                       <Badge bg="light" text="dark" className="border">
                         {cardFieldTypeLabels[field.type_champ] ?? field.type_champ}
                       </Badge>
+                      {field.type_champ === 'STRUCTURE' && field.type_structure && (
+                        <Badge bg="info-subtle" text="info-emphasis">
+                          {structureTypeLabels[field.type_structure]}
+                        </Badge>
+                      )}
                       {field.obligatoire && (
                         <Badge bg="danger-subtle" text="danger-emphasis">
                           Obligatoire
@@ -1173,7 +1227,7 @@ function TypeCarteModal({
                                 required={field.actif}
                                 value={field.libelle}
                                 onChange={(event) =>
-                                  updateField(field.uid, 'libelle', event.target.value)
+                                  updateFieldIdentity(field.uid, 'libelle', event.target.value)
                                 }
                                 placeholder="Ex. : Numéro matricule"
                               />
@@ -1188,7 +1242,7 @@ function TypeCarteModal({
                                 required={field.actif}
                                 value={field.code}
                                 onChange={(event) =>
-                                  updateField(
+                                  updateFieldIdentity(
                                     field.uid,
                                     'code',
                                     normalizeCode(event.target.value),
@@ -1205,11 +1259,7 @@ function TypeCarteModal({
                               <Form.Select
                                 value={field.type_champ}
                                 onChange={(event) =>
-                                  updateField(
-                                    field.uid,
-                                    'type_champ',
-                                    event.target.value as CardFieldType,
-                                  )
+                                  updateFieldType(field.uid, event.target.value as CardFieldType)
                                 }
                               >
                                 {Object.entries(cardFieldTypeLabels).map(
@@ -1222,6 +1272,33 @@ function TypeCarteModal({
                               </Form.Select>
                             </Form.Group>
                           </div>
+
+                          {field.type_champ === 'STRUCTURE' && (
+                            <div className="col-md-6">
+                              <Form.Group controlId={`field-structure-type-${field.uid}`}>
+                                <Form.Label>Structure à sélectionner *</Form.Label>
+                                <Form.Select
+                                  onChange={(event) =>
+                                    updateField(
+                                      field.uid,
+                                      'type_structure',
+                                      event.target.value as StructureType | '',
+                                    )
+                                  }
+                                  required={field.actif}
+                                  value={field.type_structure ?? ''}
+                                >
+                                  <option value="">Choisir le type de structure</option>
+                                  {Object.entries(structureTypeLabels).map(([value, label]) => (
+                                    <option key={value} value={value}>{label}</option>
+                                  ))}
+                                </Form.Select>
+                                <Form.Text>
+                                  Les choix du formulaire viendront des structures actives configurées pour ce type de carte.
+                                </Form.Text>
+                              </Form.Group>
+                            </div>
+                          )}
 
                           <div className="col-12">
                             <Form.Group controlId={`field-help-${field.uid}`}>
@@ -1267,22 +1344,24 @@ function TypeCarteModal({
                             </div>
                           )}
 
-                          <div className="col-md-4">
-                            <Form.Group controlId={`field-default-${field.uid}`}>
-                              <Form.Label>Valeur par défaut</Form.Label>
-                              <Form.Control
-                                maxLength={500}
-                                value={field.valeur_defaut}
-                                onChange={(event) =>
-                                  updateField(
-                                    field.uid,
-                                    'valeur_defaut',
-                                    event.target.value,
-                                  )
-                                }
-                              />
-                            </Form.Group>
-                          </div>
+                          {field.type_champ !== 'STRUCTURE' && (
+                            <div className="col-md-4">
+                              <Form.Group controlId={`field-default-${field.uid}`}>
+                                <Form.Label>Valeur par défaut</Form.Label>
+                                <Form.Control
+                                  maxLength={500}
+                                  value={field.valeur_defaut}
+                                  onChange={(event) =>
+                                    updateField(
+                                      field.uid,
+                                      'valeur_defaut',
+                                      event.target.value,
+                                    )
+                                  }
+                                />
+                              </Form.Group>
+                            </div>
+                          )}
 
                           <div className="col-md-4">
                             <Form.Group controlId={`field-minimum-length-${field.uid}`}>

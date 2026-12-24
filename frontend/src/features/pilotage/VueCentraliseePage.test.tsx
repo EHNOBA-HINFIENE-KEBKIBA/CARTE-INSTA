@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiRequest } from '../../shared/api/client'
 import { fetchAll } from '../cycle/api'
 import { VueCentraliseePage } from './VueCentraliseePage'
@@ -11,6 +11,8 @@ vi.mock('../cycle/api', () => ({
 }))
 
 describe('VueCentraliseePage', () => {
+  afterEach(cleanup)
+
   beforeEach(() => {
     vi.mocked(fetchAll).mockImplementation(async <T,>() => [] as T[])
     vi.mocked(apiRequest).mockImplementation(async <T,>() => ({
@@ -54,5 +56,20 @@ describe('VueCentraliseePage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Développer Région Nord' }))
     expect(await screen.findByText('Département A')).toBeTruthy()
+  })
+
+  it('keeps the parent visible when searching for a nested structure and opens its dossiers', async () => {
+    render(<VueCentraliseePage />)
+
+    await screen.findByText('Département A')
+    fireEvent.change(screen.getByPlaceholderText('Nom ou code de structure…'), {
+      target: { value: 'DEP-A' },
+    })
+    expect(screen.getByText('Région Nord')).toBeTruthy()
+    expect(screen.getByText('Département A')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Afficher les dossiers de Département A' }))
+    expect(await screen.findByText('Dossiers · Département A')).toBeTruthy()
+    expect(screen.getByText('Aucun dossier pour cette structure et ces filtres.')).toBeTruthy()
   })
 })

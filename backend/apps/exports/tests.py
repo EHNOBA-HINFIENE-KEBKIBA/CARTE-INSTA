@@ -11,6 +11,7 @@ from apps.attributions.models import Attribution
 from apps.campagnes.models import Campagne
 from apps.demandes.models import DemandeCarte
 from apps.personnes.models import Personne
+from apps.structures.models import Appartenance, Structure
 from apps.types_cartes.models import ChampCarte, TypeCarte
 from .models import ProfilExport
 
@@ -199,6 +200,7 @@ class ExportsApiTests(APITestCase):
             type_carte=type_carte,
             origine=DemandeCarte.Origine.ADMINISTRATEUR,
             motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            statut=DemandeCarte.Statut.VALIDEE,
             informations_specifiques={
                 "service": "Informatique",
             },
@@ -265,6 +267,63 @@ class ExportsApiTests(APITestCase):
                 ],
             ],
         )
+
+    def test_export_filtre_sur_une_branche_et_inclut_les_dossiers_valides(self):
+        modele = get_user_model()
+        administrateur = modele.objects.create_user(
+            email="export-branche@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=modele.Role.ADMIN,
+        )
+        self.client.force_authenticate(administrateur)
+        type_carte = TypeCarte.objects.create(
+            nom="Carte branche",
+            code="CARTE_BRANCHE_EXPORT",
+        )
+        parent = Structure.objects.create(
+            nom="Faculté des sciences",
+            code="FAC_SCIENCES",
+            type_structure=Structure.Type.FACULTE,
+            type_carte=type_carte,
+        )
+        child = Structure.objects.create(
+            nom="Département Nord",
+            code="DEP_NORD_EXPORT",
+            type_structure=Structure.Type.DEPARTEMENT,
+            structure_parente=parent,
+            type_carte=type_carte,
+        )
+        personne = Personne.objects.create(nom="Mahamat", prenoms="Amina")
+        Appartenance.objects.create(
+            personne=personne,
+            structure=child,
+            date_debut="2026-01-01",
+        )
+        demande = DemandeCarte.objects.create(
+            personne=personne,
+            type_carte=type_carte,
+            origine=DemandeCarte.Origine.ADMINISTRATEUR,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            statut=DemandeCarte.Statut.VALIDEE,
+        )
+        Attribution.objects.create(
+            personne=personne,
+            type_carte=type_carte,
+            demande_origine=demande,
+            date_debut_validite="2026-01-01",
+            date_fin_validite="2026-12-31",
+            statut=Attribution.Statut.EN_PREPARATION,
+        )
+
+        response = self.client.get(
+            reverse("export-attributions"),
+            {"format": "csv", "structure": parent.pk},
+        )
+        rows = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(rows), 2)
+        self.assertIn("Amina", rows[1])
 
     def test_apercu_exclut_par_defaut_les_attributions_non_validees(self):
         modele = get_user_model()

@@ -13,24 +13,18 @@ import {
 } from 'react-bootstrap'
 
 import { apiRequest } from '../../shared/api/client'
-import { fetchAll } from './api'
+import { apiErrorMessage, fetchAll } from './api'
+import {
+  createStructureCode,
+  getAllowedParentStructureTypes,
+  getChildStructureType,
+  type StructureLevel,
+  type StructureType,
+} from './structureUtils'
 
 /* =========================================================
    TYPES
 ========================================================= */
-
-type StructureType =
-  | 'ETABLISSEMENT'
-  | 'FACULTE'
-  | 'DEPARTEMENT'
-  | 'FILIERE'
-  | 'NIVEAU'
-  | 'SERVICE'
-  | 'DIRECTION'
-  | 'ORGANISATION'
-  | 'CLUB'
-  | 'ASSOCIATION'
-  | 'COMMISSION'
 
 type Structure = {
   id: number
@@ -42,12 +36,6 @@ type Structure = {
   modele_origine: number | null
   active: boolean
   cree_le: string
-}
-
-type StructureLevel = {
-  code: string
-  label: string
-  type_structure: StructureType
 }
 
 type StructureModel = {
@@ -117,6 +105,8 @@ const emptyForm: StructureForm = {
   active: true,
 }
 
+const emptyStructureLevels: StructureLevel[] = []
+
 /* =========================================================
    OUTILS
 ========================================================= */
@@ -156,18 +146,7 @@ function buildTree(structures: Structure[]): TreeNode[] {
 }
 
 function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  return 'Une erreur inattendue est survenue.'
-}
-
-function createCode(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .trim()
-    .replace(/[^A-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
+  return apiErrorMessage(error)
 }
 
 /* =========================================================
@@ -189,6 +168,8 @@ function StructureTreeNode({
   onEdit,
   onToggle,
 }: TreeNodeProps) {
+  const [expanded, setExpanded] = useState(true)
+
   return (
     <div className="mb-2">
       <div
@@ -199,9 +180,22 @@ function StructureTreeNode({
         }}
       >
         <div className="d-flex align-items-center gap-2 flex-wrap">
-          <span className="text-secondary">
-            {node.children.length > 0 ? '▾' : '•'}
-          </span>
+            {node.children.length > 0 ? (
+              <Button
+                aria-expanded={expanded}
+                aria-label={`${expanded ? 'Réduire' : 'Développer'} ${node.nom}`}
+                className="p-0 border-0 text-secondary"
+                onClick={() => setExpanded((current) => !current)}
+                variant="link"
+              >
+                <i
+                  aria-hidden="true"
+                  className={`bi bi-caret-${expanded ? 'down' : 'right'}-fill`}
+                />
+              </Button>
+            ) : (
+              <span aria-hidden="true" className="text-secondary">•</span>
+            )}
 
           <div>
             <div className="fw-semibold">
@@ -214,7 +208,11 @@ function StructureTreeNode({
             </div>
 
             <small className="text-muted">
-              {structureTypeLabels[node.type_structure]} · {node.code}
+              {structureTypeLabels[node.type_structure]} · {
+                node.type_structure === 'NIVEAU'
+                  ? createStructureCode(node.nom)
+                  : node.code
+              }
             </small>
           </div>
 
@@ -252,7 +250,7 @@ function StructureTreeNode({
         </div>
       </div>
 
-      {node.children.length > 0 && (
+      {expanded && node.children.length > 0 && (
         <div className="mt-2">
           {node.children.map((child) => (
             <StructureTreeNode
@@ -292,6 +290,7 @@ export function StructuresPage() {
     useState<Structure | null>(null)
 
   const [form, setForm] = useState<StructureForm>(emptyForm)
+  const [codeManuallyEdited, setCodeManuallyEdited] = useState(false)
 
   /* -------------------------------------------------------
      CHARGEMENT DES DONNÉES
@@ -357,7 +356,7 @@ export function StructuresPage() {
 
   const inactiveCount = cardStructures.length - activeCount
 
-  const availableLevels = currentModel?.niveaux ?? []
+  const availableLevels = currentModel?.niveaux ?? emptyStructureLevels
 
   const availableStructureTypes = useMemo(() => {
     if (availableLevels.length === 0) {
@@ -367,30 +366,47 @@ export function StructuresPage() {
     return availableLevels.map((level) => level.type_structure)
   }, [availableLevels])
 
-const parentOptions = useMemo(() => {
-  if (!editingStructure) return cardStructures
-
-  const descendants = new Set<number>()
-
-  function collectDescendants(parentId: number) {
-    cardStructures
-      .filter((item) => item.structure_parente === parentId)
-      .forEach((child) => {
-        if (descendants.has(child.id)) return
-
-        descendants.add(child.id)
-        collectDescendants(child.id)
-      })
-  }
-
-  collectDescendants(editingStructure.id)
-
-  return cardStructures.filter(
-    (item) =>
-      item.id !== editingStructure.id &&
-      !descendants.has(item.id),
+  const formParent = structures.find(
+    (structure) => structure.id === Number(form.structure_parente),
   )
-}, [cardStructures, editingStructure])
+  const expectedFormType = formParent
+    ? getChildStructureType(formParent.type_structure, availableLevels)
+    : editingStructure?.type_structure ?? availableLevels[0]?.type_structure
+  const formStructureTypes = expectedFormType
+    ? availableStructureTypes.includes(expectedFormType)
+      ? [expectedFormType]
+      : []
+    : availableLevels.length > 0
+      ? []
+      : availableStructureTypes
+
+  const parentOptions = useMemo(() => {
+    const descendants = new Set<number>()
+
+    function collectDescendants(parentId: number) {
+      cardStructures
+        .filter((item) => item.structure_parente === parentId)
+        .forEach((child) => {
+          if (descendants.has(child.id)) return
+
+          descendants.add(child.id)
+          collectDescendants(child.id)
+        })
+    }
+
+    if (editingStructure) collectDescendants(editingStructure.id)
+    const allowedParentTypes = getAllowedParentStructureTypes(
+      form.type_structure,
+      availableLevels,
+    )
+
+    return cardStructures.filter(
+      (item) =>
+        item.id !== editingStructure?.id &&
+        !descendants.has(item.id) &&
+        (!allowedParentTypes || allowedParentTypes.includes(item.type_structure)),
+    )
+  }, [availableLevels, cardStructures, editingStructure, form.type_structure])
 
   /* -------------------------------------------------------
      OUVERTURE DU FORMULAIRE
@@ -398,14 +414,20 @@ const parentOptions = useMemo(() => {
 
   function openCreateModal(parent?: Structure) {
     setEditingStructure(null)
+    setCodeManuallyEdited(false)
     setError('')
     setSuccess('')
 
+    const childType = parent
+      ? getChildStructureType(parent.type_structure, availableLevels)
+      : undefined
     setForm({
       ...emptyForm,
       structure_parente: parent ? String(parent.id) : '',
       type_structure:
-        availableStructureTypes[0] ?? 'DEPARTEMENT',
+        (childType && availableStructureTypes.includes(childType)
+          ? childType
+          : availableStructureTypes[0]) ?? 'DEPARTEMENT',
     })
 
     setShowModal(true)
@@ -413,11 +435,14 @@ const parentOptions = useMemo(() => {
 
   function openEditModal(structure: Structure) {
     setEditingStructure(structure)
+    setCodeManuallyEdited(true)
     setError('')
 
     setForm({
       nom: structure.nom,
-      code: structure.code,
+      code: structure.type_structure === 'NIVEAU'
+        ? createStructureCode(structure.nom)
+        : structure.code,
       type_structure: structure.type_structure,
       structure_parente: structure.structure_parente
         ? String(structure.structure_parente)
@@ -432,6 +457,7 @@ const parentOptions = useMemo(() => {
     if (saving) return
     setShowModal(false)
     setEditingStructure(null)
+    setCodeManuallyEdited(false)
     setForm(emptyForm)
   }
 
@@ -501,6 +527,7 @@ const parentOptions = useMemo(() => {
 
       setShowModal(false)
       setEditingStructure(null)
+      setCodeManuallyEdited(false)
       setForm(emptyForm)
 
       await loadData()
@@ -557,9 +584,9 @@ const parentOptions = useMemo(() => {
     setForm((previous) => ({
       ...previous,
       nom: value,
-      code: editingStructure
+      code: editingStructure || codeManuallyEdited
         ? previous.code
-        : createCode(value),
+        : createStructureCode(value),
     }))
   }
 
@@ -853,17 +880,18 @@ const parentOptions = useMemo(() => {
               <Form.Label>Code *</Form.Label>
               <Form.Control
                 value={form.code}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setCodeManuallyEdited(true)
                   setForm((previous) => ({
                     ...previous,
                     code: event.target.value.toUpperCase(),
                   }))
-                }
+                }}
                 placeholder="Ex. DEPT_INFO"
                 required
               />
               <Form.Text className="text-muted">
-                Le code doit être unique dans votre organisation.
+                Le code est généré à partir du nom et peut être réutilisé.
               </Form.Text>
             </Form.Group>
 
@@ -871,7 +899,8 @@ const parentOptions = useMemo(() => {
               <Form.Label>Type de structure *</Form.Label>
 
               <Form.Select
-                value={form.type_structure}
+                disabled={formStructureTypes.length <= 1}
+                value={formStructureTypes.includes(form.type_structure) ? form.type_structure : ''}
                 onChange={(event) =>
                   setForm((previous) => ({
                     ...previous,
@@ -880,7 +909,10 @@ const parentOptions = useMemo(() => {
                 }
                 required
               >
-                {availableStructureTypes.map((type) => (
+                {formStructureTypes.length === 0 && (
+                  <option value="">Aucun niveau suivant disponible</option>
+                )}
+                {formStructureTypes.map((type) => (
                   <option key={type} value={type}>
                     {structureTypeLabels[type]}
                   </option>
@@ -893,12 +925,24 @@ const parentOptions = useMemo(() => {
 
               <Form.Select
                 value={form.structure_parente}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const parentId = event.target.value
+                  const nextParent = structures.find(
+                    (structure) => structure.id === Number(parentId),
+                  )
+                  const nextType = nextParent
+                    ? getChildStructureType(nextParent.type_structure, availableLevels)
+                    : !editingStructure
+                      ? availableLevels[0]?.type_structure
+                      : undefined
                   setForm((previous) => ({
                     ...previous,
-                    structure_parente: event.target.value,
+                    structure_parente: parentId,
+                    type_structure: nextType && availableStructureTypes.includes(nextType)
+                      ? nextType
+                      : previous.type_structure,
                   }))
-                }
+                }}
               >
                 <option value="">Aucune (structure principale)</option>
 
@@ -944,7 +988,7 @@ const parentOptions = useMemo(() => {
             <Button
               variant="primary"
               type="submit"
-              disabled={saving}
+              disabled={saving || !formStructureTypes.includes(form.type_structure)}
             >
               {saving ? (
                 <>

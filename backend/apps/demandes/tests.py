@@ -1,11 +1,16 @@
 
+from tempfile import TemporaryDirectory
+
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from rest_framework import status
+from django.test import override_settings
 from rest_framework.test import APITestCase
 
 from apps.personnes.models import Personne
-from apps.campagnes.models import Campagne
+from apps.campagnes.models import AffectationCampagne, Campagne, ElementCampagneAutorise
+from apps.structures.models import Structure
 from apps.types_cartes.models import ChampCarte, TypeCarte
 from .models import DemandeCarte
 
@@ -189,4 +194,189 @@ class DemandesCartesApiTests(APITestCase):
             reponse.status_code,
             status.HTTP_400_BAD_REQUEST,
         )
+
+    def test_agent_affecte_peut_soumettre_et_renvoyer_une_correction(self):
+        modele = get_user_model()
+        agent = modele.objects.create_user(
+            email="agent.collecte@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=modele.Role.AGENT,
+        )
+        campagne = Campagne.objects.create(
+            nom="Collecte agent",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.ACTIVE,
+        )
+        AffectationCampagne.objects.create(campagne=campagne, agent=agent)
+        self.client.force_authenticate(agent)
+
+        response = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": self.personne.pk,
+                "type_carte": self.type_carte.pk,
+                "campagne": campagne.pk,
+                "origine": "AGENT",
+                "motif": "PREMIERE_DELIVRANCE",
+                "informations_specifiques": {},
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data["statut"], DemandeCarte.Statut.SOUMISE)
+        self.assertEqual(response.data["agent_responsable"], agent.pk)
+
+        demande = DemandeCarte.objects.get(pk=response.data["id"])
+        demande.statut = DemandeCarte.Statut.A_CORRIGER
+        demande.save(update_fields=("statut",))
+        autre_personne = Personne.objects.create(nom="Autre", prenoms="Personne")
+        unauthorized_response = self.client.patch(
+            reverse("demande-carte-detail", args=[demande.pk]),
+            {"personne": autre_personne.pk},
+            format="json",
+        )
+        self.assertEqual(
+            unauthorized_response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        correction_response = self.client.patch(
+            reverse("demande-carte-detail", args=[demande.pk]),
+            {"statut": DemandeCarte.Statut.EN_ATTENTE_CONTROLE},
+            format="json",
+        )
+
+        self.assertEqual(correction_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            correction_response.data["statut"],
+            DemandeCarte.Statut.EN_ATTENTE_CONTROLE,
+        )
+
+    def test_structure_descendante_autorisee_par_le_departement_de_campagne(self):
+        ChampCarte.objects.create(
+            type_carte=self.type_carte,
+            libelle="Filière",
+            code="filiere",
+            type_champ=ChampCarte.TypeChamp.STRUCTURE,
+            type_structure=ChampCarte.TypeStructure.FILIERE,
+            obligatoire=True,
+        )
+        departement = Structure.objects.create(
+            nom="Génie mécanique",
+            code="DEPT_GM",
+            type_structure=Structure.Type.DEPARTEMENT,
+            type_carte=self.type_carte,
+        )
+        filiere = Structure.objects.create(
+            nom="Génie mécanique",
+            code="FILIERE_GM",
+            type_structure=Structure.Type.FILIERE,
+            structure_parente=departement,
+            type_carte=self.type_carte,
+        )
+        campagne = Campagne.objects.create(
+            nom="Collecte mécanique",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+        )
+        ElementCampagneAutorise.objects.create(
+            campagne=campagne,
+            structure=departement,
+        )
+
+        response = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": self.personne.pk,
+                "type_carte": self.type_carte.pk,
+                "campagne": campagne.pk,
+                "origine": "ADMINISTRATEUR",
+                "motif": "PREMIERE_DELIVRANCE",
+                "informations_specifiques": {"filiere": filiere.pk},
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(
+            response.data["informations_specifiques"]["filiere"],
+            filiere.pk,
+        )
+
+        wrong_type_response = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": Personne.objects.create(nom="Autre", prenoms="Étudiant").pk,
+                "type_carte": self.type_carte.pk,
+                "campagne": campagne.pk,
+                "origine": "ADMINISTRATEUR",
+                "motif": "PREMIERE_DELIVRANCE",
+                "informations_specifiques": {"filiere": departement.pk},
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            wrong_type_response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("filiere", wrong_type_response.data["informations_specifiques"])
+
+    def test_historique_de_demande_est_consultable(self):
+        demande = DemandeCarte.objects.create(
+            personne=self.personne,
+            type_carte=self.type_carte,
+            origine=DemandeCarte.Origine.ADMINISTRATEUR,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            agent_responsable=self.admin,
+        )
+
+        response = self.client.get(
+            reverse("demande-carte-historique", args=[demande.pk]),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data[0]["action"], "Dossier créé")
+
+    def test_document_dynamique_est_lie_au_champ_de_carte(self):
+        champ = ChampCarte.objects.create(
+            type_carte=self.type_carte,
+            libelle="Photographie",
+            code="portrait",
+            type_champ=ChampCarte.TypeChamp.PHOTO,
+            obligatoire=True,
+        )
+        demande = DemandeCarte.objects.create(
+            personne=self.personne,
+            type_carte=self.type_carte,
+            origine=DemandeCarte.Origine.ADMINISTRATEUR,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            informations_specifiques={champ.code: "portrait.png"},
+            agent_responsable=self.admin,
+        )
+        fichier = SimpleUploadedFile(
+            "portrait.png",
+            b"fake png bytes",
+            content_type="image/png",
+        )
+
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                response = self.client.post(
+                    reverse("document-demande-list"),
+                    {
+                        "demande": demande.pk,
+                        "champ_code": champ.code,
+                        "libelle": fichier.name,
+                        "fichier": fichier,
+                    },
+                    format="multipart",
+                )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data["champ_code"], champ.code)
  

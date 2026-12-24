@@ -73,6 +73,73 @@ class StructuresApiTests(APITestCase):
 
         self.assertEqual(reponse.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_creer_niveau_sous_une_deuxieme_filiere_du_departement(self):
+        departement = Structure.objects.create(
+            nom="Département informatique",
+            code="DEP_INFO",
+            type_structure=Structure.Type.DEPARTEMENT,
+        )
+        premiere_filiere = Structure.objects.create(
+            nom="Génie logiciel",
+            code="GENIE_LOG",
+            type_structure=Structure.Type.FILIERE,
+            structure_parente=departement,
+        )
+        seconde_filiere = self.client.post(
+            reverse("structure-list"),
+            {
+                "nom": "Génie biologique",
+                "code": "GENIE_BIO",
+                "type_structure": Structure.Type.FILIERE,
+                "structure_parente": departement.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(seconde_filiere.status_code, status.HTTP_201_CREATED)
+
+        premier_niveau = self.client.post(
+            reverse("structure-list"),
+            {
+                "nom": "Licence 1",
+                "code": "LICENCE_1",
+                "type_structure": Structure.Type.NIVEAU,
+                "structure_parente": premiere_filiere.pk,
+            },
+            format="json",
+        )
+        niveau = self.client.post(
+            reverse("structure-list"),
+            {
+                "nom": "Licence 1",
+                "code": "LICENCE_1",
+                "type_structure": Structure.Type.NIVEAU,
+                "structure_parente": seconde_filiere.data["id"],
+            },
+            format="json",
+        )
+        niveau_doublon = self.client.post(
+            reverse("structure-list"),
+            {
+                "nom": "Licence 1",
+                "code": "LICENCE_1",
+                "type_structure": Structure.Type.NIVEAU,
+                "structure_parente": seconde_filiere.data["id"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(premier_niveau.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(niveau.status_code, status.HTTP_201_CREATED, niveau.data)
+        self.assertEqual(
+            niveau_doublon.status_code,
+            status.HTTP_201_CREATED,
+            niveau_doublon.data,
+        )
+        self.assertEqual(
+            niveau.data["structure_parente"],
+            seconde_filiere.data["id"],
+        )
+
     def test_recherche_structure(self):
         Structure.objects.create(
             nom="Département informatique",

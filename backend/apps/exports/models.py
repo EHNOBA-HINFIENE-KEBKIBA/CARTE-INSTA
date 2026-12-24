@@ -36,6 +36,7 @@ class EnregistrementExport(models.Model):
     )
     format_fichier = models.CharField(max_length=10, choices=Format.choices)
     nombre_lignes = models.PositiveIntegerField()
+    criteres = models.JSONField(default=dict, blank=True)
     cree_le = models.DateTimeField(auto_now_add=True)
 
     class Meta:

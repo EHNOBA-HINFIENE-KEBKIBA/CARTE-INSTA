@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   Alert,
   Badge,
@@ -12,7 +12,17 @@ import {
 import { apiRequest } from '../../shared/api/client'
 import { PageHeading } from '../../shared/components/PageHeading'
 import { PaginationControls } from '../../shared/components/PaginationControls'
+import { useAuth } from '../auth/useAuth'
+import { optionsChampStructure, structuresDisponiblesPourCampagne } from './structureFieldOptions'
 import { apiErrorMessage, fetchAll, requireData } from './api'
+import {
+  createUnifiedRecensementFields,
+  distributeUnifiedValues,
+  initialUnifiedFieldValues,
+  personFieldOptionLabels,
+  unifiedKeyForCardField,
+  type UnifiedRecensementField,
+} from './unifiedRecensementFields'
 import {
   requestStatusLabels,
   type Campaign,
@@ -22,6 +32,7 @@ import {
   type PageResult,
   type PersonOption,
 } from './types'
+import type { StructureType } from '../referentiels/types'
 
 const pageSize = 25
 
@@ -53,7 +64,9 @@ type StructureOption = {
   id: number
   nom: string
   code: string
-  structure_parente?: number | null
+  type_structure: StructureType
+  structure_parente: number | null
+  type_carte: number | null
   active?: boolean
 }
 
@@ -64,7 +77,11 @@ type RequestFormProps = {
   cardTypes: CampaignCardType[]
   campaigns: Campaign[]
   onHide: () => void
-  onSaved: (request: CardRequest, documents: File[]) => Promise<void>
+  onSaved: (
+    request: CardRequest,
+    documents: File[],
+    dynamicFiles: { champ_code: string; fichier: File }[],
+  ) => Promise<void>
   onPersonCreated: (person: PersonOption) => void
 }
 
@@ -78,6 +95,8 @@ type PersonForm = {
   nationalite: string
   telephone: string
   email: string
+  matricule: string
+  type_identifiant: 'MATRICULE_ETUDIANT' | 'MATRICULE_PROFESSIONNEL' | 'IDENTIFIANT_EXTERNE'
 }
 
 const emptyPerson: PersonForm = {
@@ -90,6 +109,8 @@ const emptyPerson: PersonForm = {
   nationalite: 'Tchadienne',
   telephone: '',
   email: '',
+  matricule: '',
+  type_identifiant: 'MATRICULE_ETUDIANT',
 }
 
 function RequestModal({
@@ -109,19 +130,59 @@ function RequestModal({
       : '',
     origine: editingRequest?.origine ?? 'CAMPAGNE',
     motif: editingRequest?.motif ?? 'PREMIERE_DELIVRANCE',
-    informations_specifiques: Object.fromEntries(
-      Object.entries(
-        editingRequest?.informations_specifiques ?? {},
-      ).map(([key, value]) => [key, String(value ?? '')]),
-    ) as Record<string, string>,
+  })
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() => {
+    const type = cardTypes.find(
+      (item) =>
+        item.id === campaigns.find(
+          (campaign) => campaign.id === editingRequest?.campagne,
+        )?.type_carte,
+    )
+    const unifiedFields = createUnifiedRecensementFields(type?.champs ?? [], {
+      photographyRequired: type?.photographie_obligatoire,
+      documentsRequired: type?.documents_obligatoires,
+    })
+    const values = initialUnifiedFieldValues(unifiedFields)
+    for (const field of type?.champs ?? []) {
+      const key = unifiedKeyForCardField(field)
+      const existing = editingRequest?.informations_specifiques[field.code]
+      if (existing !== undefined) values[key] = Array.isArray(existing)
+        ? existing.join(',')
+        : String(existing ?? '')
+    }
+    const person = people.find((item) => item.id === editingRequest?.personne)
+    if (person) {
+      const personValues: Record<string, string> = {
+        nom: person.nom,
+        prenoms: person.prenoms,
+        sexe: person.sexe ?? '',
+        date_naissance: person.date_naissance ?? '',
+        lieu_naissance: person.lieu_naissance ?? '',
+        ville_residence: person.ville_residence ?? '',
+        nationalite: person.nationalite ?? '',
+        telephone: person.telephone ?? '',
+        email: person.email ?? '',
+        matricule: person.identifiants?.[0]?.valeur ?? '',
+      }
+      Object.entries(personValues).forEach(([key, value]) => {
+        if (values[`person:${key}`] === '') values[`person:${key}`] = value
+      })
+    }
+    return values
   })
 
   const [personForm, setPersonForm] = useState<PersonForm>(emptyPerson)
+  const [personPhoto, setPersonPhoto] = useState<File | null>(null)
+  const [matchingPeople, setMatchingPeople] = useState<PersonOption[]>([])
+  const [identityChecked, setIdentityChecked] = useState(false)
+  const [createAfterMatchReview, setCreateAfterMatchReview] = useState(false)
   const [documents, setDocuments] = useState<File[]>([])
+  const [dynamicFiles, setDynamicFiles] = useState<Record<string, File>>({})
   const [saving, setSaving] = useState(false)
   const [creatingPerson, setCreatingPerson] = useState(false)
   const [showPersonForm, setShowPersonForm] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [identityWarning, setIdentityWarning] = useState<string | null>(null)
 
   const selectedCampaign = campaigns.find(
     (campaign) => campaign.id === Number(form.campagne),
@@ -133,32 +194,35 @@ function RequestModal({
 
   const authorizedStructures = useMemo(() => {
     if (!selectedCampaign) return []
-
-    const allowedIds = selectedCampaign.elements_structure_autorises ?? []
-
-    return structures.filter(
-      (structure) =>
-        structure.active !== false &&
-        allowedIds.includes(structure.id),
+    return structuresDisponiblesPourCampagne(
+      structures,
+      selectedCampaign.type_carte,
+      selectedCampaign.elements_structure_autorises ?? [],
     )
   }, [selectedCampaign, structures])
 
   const activeFields = useMemo(
-    () =>
-      [...(selectedType?.champs ?? [])]
-        .filter((field) => field.actif)
-        .sort((a, b) => a.ordre_affichage - b.ordre_affichage),
+    () => createUnifiedRecensementFields(selectedType?.champs ?? [], {
+      photographyRequired: selectedType?.photographie_obligatoire,
+      documentsRequired: selectedType?.documents_obligatoires,
+    }),
     [selectedType],
   )
 
-  function updateSpecific(code: string, value: string) {
-    setForm((current) => ({
-      ...current,
-      informations_specifiques: {
-        ...current.informations_specifiques,
-        [code]: value,
-      },
-    }))
+  function updateFieldValue(field: UnifiedRecensementField, value: string) {
+    setFieldValues((current) => {
+      const next = { ...current, [field.key]: value }
+      const structures = activeFields.filter(
+        (item) => item.cardField?.type_champ === 'STRUCTURE',
+      )
+      const position = structures.findIndex((item) => item.key === field.key)
+      if (position >= 0) {
+        structures.slice(position + 1).forEach((item) => {
+          next[item.key] = ''
+        })
+      }
+      return next
+    })
   }
 
   function changeCampaign(value: string) {
@@ -170,42 +234,107 @@ function RequestModal({
       (item) => item.id === campaign?.type_carte,
     )
 
-    const defaults = Object.fromEntries(
-      (type?.champs ?? [])
-        .filter((field) => field.actif)
-        .map((field) => [
-          field.code,
-          field.valeur_defaut ?? '',
-        ]),
-    )
+    const newFields = createUnifiedRecensementFields(type?.champs ?? [], {
+      photographyRequired: type?.photographie_obligatoire,
+      documentsRequired: type?.documents_obligatoires,
+    })
 
     setForm((current) => ({
       ...current,
       campagne: value,
-      informations_specifiques: defaults,
+      personne: '',
     }))
+    setFieldValues(initialUnifiedFieldValues(newFields))
+    setDynamicFiles({})
+    setDocuments([])
   }
 
-  function convertValue(type: string, value: string): unknown {
-    if (value === '') return ''
+  function structuresForField(field: UnifiedRecensementField) {
+    if (!field.cardField) return []
+    const specificValues = Object.fromEntries(
+      activeFields.flatMap((item) =>
+        item.cardField
+          ? [[item.cardField.code, fieldValues[item.key] ?? '']]
+          : [],
+      ),
+    )
+    return optionsChampStructure(
+      field.cardField,
+      selectedType?.champs ?? [],
+      authorizedStructures,
+      specificValues,
+    )
+  }
 
-    if (['NOMBRE', 'NOMBRE_DECIMAL', 'STRUCTURE'].includes(type)) {
-      return Number(value)
+  function parentFieldFor(field: UnifiedRecensementField) {
+    const index = activeFields.findIndex((item) => item.key === field.key)
+    return activeFields
+      .slice(0, index)
+      .reverse()
+      .find((item) => item.cardField?.type_champ === 'STRUCTURE')
+  }
+
+  function updatePersonForm<Key extends keyof PersonForm>(
+    key: Key,
+    value: PersonForm[Key],
+  ) {
+    setPersonForm((current) => ({ ...current, [key]: value }))
+    setIdentityChecked(false)
+    setMatchingPeople([])
+    setCreateAfterMatchReview(false)
+  }
+
+  async function verifyPersonIdentity() {
+    const queries = [
+      personForm.matricule.trim(),
+      personForm.nom.trim(),
+      personForm.prenoms.trim(),
+      personForm.telephone.trim(),
+    ].filter(Boolean)
+    if (queries.length === 0) {
+      setError('Saisissez au moins un nom, un matricule ou un téléphone.')
+      return
     }
 
-    if (type === 'BOOLEEN') {
-      return value === 'true'
+    setCreatingPerson(true)
+    setError(null)
+    try {
+      const responses = await Promise.all(queries.map((query) =>
+        apiRequest<PageResult<PersonOption>>(
+          `/personnes/?recherche=${encodeURIComponent(query)}`,
+        ),
+      ))
+      const uniquePeople = new Map<number, PersonOption>()
+      responses.forEach((response) =>
+        response?.results.forEach((person) => uniquePeople.set(person.id, person)),
+      )
+      setMatchingPeople([...uniquePeople.values()])
+      setIdentityChecked(true)
+    } catch (identityError) {
+      setError(apiErrorMessage(identityError))
+    } finally {
+      setCreatingPerson(false)
     }
-
-    if (type === 'CHOIX_MULTIPLE') {
-      return value.split(',').filter(Boolean)
-    }
-
-    return value
   }
 
   async function createPerson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!identityChecked) {
+      setError('Vérifiez d’abord si la personne est déjà enregistrée.')
+      return
+    }
+    if (matchingPeople.length > 0 && !createAfterMatchReview) {
+      setError('Examinez les correspondances ou confirmez explicitement la création d’une nouvelle identité.')
+      return
+    }
+    if (
+      personPhoto &&
+      (personPhoto.size > 5 * 1024 * 1024 ||
+        !['image/jpeg', 'image/png'].includes(personPhoto.type))
+    ) {
+      setError('La photographie doit être un JPEG ou PNG de 5 Mo maximum.')
+      return
+    }
     setCreatingPerson(true)
     setError(null)
 
@@ -223,6 +352,12 @@ function RequestModal({
             nationalite: personForm.nationalite,
             telephone: personForm.telephone,
             email: personForm.email,
+            identifiants: personForm.matricule.trim()
+              ? [{
+                  type_identifiant: personForm.type_identifiant,
+                  valeur: personForm.matricule.trim(),
+                }]
+              : [],
           }),
         }),
       )
@@ -234,7 +369,26 @@ function RequestModal({
         personne: String(created.id),
       }))
 
+      setIdentityWarning(
+        created.doublons_potentiels?.length
+          ? `Identité enregistrée avec correspondance(s) à vérifier : ${created.doublons_potentiels.join(', ')}.`
+          : null,
+      )
+      if (personPhoto) {
+        const photoData = new FormData()
+        photoData.set('photographie', personPhoto)
+        const updated = requireData(await apiRequest<PersonOption>(
+          `/personnes/${created.id}/`,
+          { method: 'PATCH', body: photoData },
+        ))
+        onPersonCreated(updated)
+      }
+
       setPersonForm(emptyPerson)
+      setPersonPhoto(null)
+      setMatchingPeople([])
+      setIdentityChecked(false)
+      setCreateAfterMatchReview(false)
       setShowPersonForm(false)
     } catch (createError) {
       setError(apiErrorMessage(createError))
@@ -252,11 +406,6 @@ function RequestModal({
       return
     }
 
-    if (!form.personne) {
-      setError('Sélectionnez une personne.')
-      return
-    }
-
     const invalidFile = documents.find(
       (file) =>
         file.size > 10 * 1024 * 1024 ||
@@ -266,6 +415,34 @@ function RequestModal({
     if (invalidFile) {
       setError(
         `${invalidFile.name} dépasse 10 Mo ou n'est pas un PDF, JPEG ou PNG.`,
+      )
+      return
+    }
+
+    if (
+      personPhoto &&
+      (personPhoto.size > 5 * 1024 * 1024 ||
+        !['image/jpeg', 'image/png'].includes(personPhoto.type))
+    ) {
+      setError('La photographie doit être un JPEG ou PNG de 5 Mo maximum.')
+      return
+    }
+
+    const invalidDynamicFile = Object.entries(dynamicFiles).find(
+      ([code, file]) => {
+        const field = activeFields.find((item) => item.cardField?.code === code)
+        const photo = field?.type_champ === 'PHOTO'
+        return (
+          file.size > (photo ? 5 : 10) * 1024 * 1024 ||
+          (photo
+            ? !['image/jpeg', 'image/png'].includes(file.type)
+            : !/\.(pdf|jpe?g|png)$/i.test(file.name))
+        )
+      },
+    )
+    if (invalidDynamicFile) {
+      setError(
+        `Le fichier du champ « ${activeFields.find((field) => field.cardField?.code === invalidDynamicFile[0])?.libelle ?? invalidDynamicFile[0]} » n'a pas un format ou une taille autorisés.`,
       )
       return
     }
@@ -282,13 +459,77 @@ function RequestModal({
     }
 
     for (const field of activeFields) {
-      const value = form.informations_specifiques[field.code]
+      const value = fieldValues[field.key]
+      const filePresent = field.type_champ === 'PHOTO'
+        ? field.cardField
+          ? Boolean(
+              dynamicFiles[field.cardField.code] ||
+              editingRequest?.documents.some(
+                (document) => document.champ_code === field.cardField?.code,
+              ),
+            )
+          : Boolean(
+              personPhoto ||
+              (form.personne && people.find((item) => item.id === Number(form.personne))?.photographie),
+            )
+        : field.multipleFiles
+          ? documents.length > 0 || Boolean(editingRequest?.documents.length)
+          : Boolean(
+              (field.cardField && dynamicFiles[field.cardField.code]) ||
+              editingRequest?.documents.some(
+                (document) => document.champ_code === field.cardField?.code,
+              ),
+            )
 
       if (
         field.obligatoire &&
-        (value === undefined || value === '')
+        (field.type_champ === 'PHOTO' || field.type_champ === 'FICHIER'
+          ? !filePresent
+          : value === undefined || value === '')
       ) {
         setError(`Le champ « ${field.libelle} » est obligatoire.`)
+        return
+      }
+    }
+
+    const destinations = distributeUnifiedValues(activeFields, fieldValues)
+    const identity = {
+      nom: destinations.person.nom?.trim() ?? '',
+      prenoms: destinations.person.prenoms?.trim() ?? '',
+      sexe: destinations.person.sexe ?? '',
+      date_naissance: destinations.person.date_naissance || null,
+      lieu_naissance: destinations.person.lieu_naissance ?? '',
+      ville_residence: destinations.person.ville_residence ?? '',
+      nationalite: destinations.person.nationalite ?? '',
+      telephone: destinations.person.telephone ?? '',
+      email: destinations.person.email ?? '',
+      matricule: destinations.person.matricule?.trim() ?? '',
+    }
+    if (!identity.nom || !identity.prenoms) {
+      setError('Le nom et les prénoms sont obligatoires.')
+      return
+    }
+    if (!form.personne) {
+      const query = identity.matricule || `${identity.nom} ${identity.prenoms}`
+      try {
+        const matches = await apiRequest<PageResult<PersonOption>>(
+          `/personnes/?recherche=${encodeURIComponent(query)}`,
+        )
+        const possibleMatches = matches?.results.filter((person) =>
+          identity.matricule
+            ? person.identifiants?.some(
+                (item) => item.valeur.toLowerCase() === identity.matricule.toLowerCase(),
+              )
+            : person.nom.toLowerCase() === identity.nom.toLowerCase() &&
+              person.prenoms.toLowerCase() === identity.prenoms.toLowerCase(),
+        ) ?? []
+        if (possibleMatches.length) {
+          setMatchingPeople(possibleMatches)
+          setError('Une identité similaire existe déjà. Sélectionnez-la ci-dessous avant de poursuivre.')
+          return
+        }
+      } catch (identityError) {
+        setError(apiErrorMessage(identityError))
         return
       }
     }
@@ -296,20 +537,55 @@ function RequestModal({
     setSaving(true)
 
     try {
-      const informationsSpecifiques = Object.fromEntries(
-        Object.entries(form.informations_specifiques).map(
-          ([code, value]) => {
-            const field = activeFields.find(
-              (item) => item.code === code,
-            )
-
-            return [
-              code,
-              convertValue(field?.type_champ ?? '', value),
-            ]
+      const { matricule, ...personData } = identity
+      let personId = form.personne ? Number(form.personne) : 0
+      if (!personId) {
+        const person = requireData(await apiRequest<PersonOption>('/personnes/', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...personData,
+            identifiants: matricule
+              ? [{
+                  type_identifiant: selectedType.categorie === 'PERSONNEL'
+                    ? 'MATRICULE_PROFESSIONNEL'
+                    : ['ETUDIANTE', 'RESPONSABLE_ETUDIANT'].includes(selectedType.categorie)
+                      ? 'MATRICULE_ETUDIANT'
+                      : 'IDENTIFIANT_EXTERNE',
+                  valeur: matricule,
+                }]
+              : [],
+          }),
+        }))
+        personId = person.id
+        onPersonCreated(person)
+        if (personPhoto) {
+          const data = new FormData()
+          data.set('photographie', personPhoto)
+          const updated = requireData(await apiRequest<PersonOption>(
+            `/personnes/${personId}/`,
+            { method: 'PATCH', body: data },
+          ))
+          onPersonCreated(updated)
+        }
+      } else if (!editingRequest) {
+        const updated = requireData(await apiRequest<PersonOption>(
+          `/personnes/${personId}/`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify(personData),
           },
-        ),
-      )
+        ))
+        onPersonCreated(updated)
+        if (personPhoto) {
+          const data = new FormData()
+          data.set('photographie', personPhoto)
+          const updatedWithPhoto = requireData(await apiRequest<PersonOption>(
+            `/personnes/${personId}/`,
+            { method: 'PATCH', body: data },
+          ))
+          onPersonCreated(updatedWithPhoto)
+        }
+      }
 
       const savedRequest = requireData(
         await apiRequest<CardRequest>(
@@ -319,7 +595,7 @@ function RequestModal({
           {
             method: editingRequest ? 'PATCH' : 'POST',
             body: JSON.stringify({
-              personne: Number(form.personne),
+              personne: personId,
               type_carte: selectedCampaign.type_carte,
               campagne: selectedCampaign.id,
               origine: form.origine,
@@ -327,13 +603,20 @@ function RequestModal({
               statut: editingRequest
                 ? 'EN_ATTENTE_CONTROLE'
                 : 'SOUMISE',
-              informations_specifiques: informationsSpecifiques,
+              informations_specifiques: destinations.specific,
             }),
           },
         ),
       )
 
-      await onSaved(savedRequest, documents)
+      await onSaved(
+        savedRequest,
+        documents,
+        Object.entries(dynamicFiles).map(([champ_code, fichier]) => ({
+          champ_code,
+          fichier,
+        })),
+      )
     } catch (saveError) {
       setError(apiErrorMessage(saveError))
     } finally {
@@ -341,24 +624,33 @@ function RequestModal({
     }
   }
 
-  function renderField(field: CampaignCardType['champs'][number]) {
-    const value =
-      form.informations_specifiques[field.code] ?? ''
+  function renderField(field: UnifiedRecensementField) {
+    const cardField = field.cardField
+    const value = fieldValues[field.key] ?? ''
 
     const commonProps = {
       required: field.obligatoire,
       onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
-        updateSpecific(field.code, event.target.value),
+        updateFieldValue(field, event.target.value),
       value,
     }
 
-    if (field.type_champ === 'STRUCTURE') {
+    if (field.type_champ === 'STRUCTURE' && cardField) {
+      const parentField = parentFieldFor(field)
+      const parentSelected = Boolean(
+        parentField && fieldValues[parentField.key],
+      )
       return (
         <Form.Select
+          disabled={Boolean(parentField && !parentSelected)}
           {...commonProps}
         >
-          <option value="">Sélectionner une structure</option>
-          {authorizedStructures.map((structure) => (
+          <option value="">
+            {parentField && !parentSelected
+              ? `Sélectionnez d’abord ${parentField.libelle.toLowerCase()}`
+              : 'Sélectionner une structure'}
+          </option>
+          {structuresForField(field).map((structure) => (
             <option key={structure.id} value={structure.id}>
               {structure.nom} · {structure.code}
             </option>
@@ -376,7 +668,7 @@ function RequestModal({
           <option value="">Sélectionner</option>
           {field.options.map((option) => (
             <option key={option} value={option}>
-              {option}
+              {personFieldOptionLabels[option] ?? option}
             </option>
           ))}
         </Form.Select>
@@ -384,7 +676,7 @@ function RequestModal({
     }
 
     if (field.type_champ === 'CHOIX_MULTIPLE') {
-      const selected = value ? value.split(',') : []
+      const selected = value ? value.split('|') : []
 
       return (
         <div className="border rounded p-3">
@@ -394,12 +686,13 @@ function RequestModal({
               type="checkbox"
               label={option}
               checked={selected.includes(option)}
+              required={field.obligatoire && selected.length === 0}
               onChange={(event) => {
                 const next = event.target.checked
                   ? [...selected, option]
                   : selected.filter((item) => item !== option)
 
-                updateSpecific(field.code, next.join(','))
+                updateFieldValue(field, next.join('|'))
               }}
             />
           ))}
@@ -422,29 +715,48 @@ function RequestModal({
         <Form.Control
           as="textarea"
           rows={3}
-          minLength={field.longueur_minimale ?? undefined}
-          maxLength={field.longueur_maximale ?? undefined}
+          minLength={cardField?.longueur_minimale ?? undefined}
+          maxLength={cardField?.longueur_maximale ?? undefined}
           {...commonProps}
         />
       )
     }
 
     if (field.type_champ === 'PHOTO' || field.type_champ === 'FICHIER') {
+      if (field.multipleFiles) {
+        return (
+          <Form.Control
+            accept=".pdf,.jpg,.jpeg,.png"
+            multiple
+            onChange={(event) => setDocuments(Array.from((event.currentTarget as HTMLInputElement).files ?? []))}
+            required={field.obligatoire && documents.length === 0 && !editingRequest?.documents.length}
+            type="file"
+          />
+        )
+      }
       return (
         <Form.Control
           type="file"
-          accept={
-            field.type_champ === 'PHOTO'
-              ? 'image/*'
-              : '.pdf,.jpg,.jpeg,.png'
-          }
-          required={field.obligatoire}
+          accept={field.type_champ === 'PHOTO' ? 'image/jpeg,image/png' : '.pdf,.jpg,.jpeg,.png'}
+          required={field.obligatoire && !value && (
+            field.personField === 'photographie'
+              ? !personPhoto && !people.find((person) => person.id === Number(form.personne))?.photographie
+              : !editingRequest?.documents.some((document) => document.champ_code === cardField?.code)
+          )}
           onChange={(event) => {
             const input = event.currentTarget as HTMLInputElement
             const file = input.files?.[0]
-
-            if (file) {
-              updateSpecific(field.code, file.name)
+            if (field.personField === 'photographie') {
+              setPersonPhoto(file ?? null)
+            }
+            if (cardField) {
+              updateFieldValue(field, file?.name ?? '')
+              setDynamicFiles((current) => {
+                const next = { ...current }
+                if (file) next[cardField.code] = file
+                else delete next[cardField.code]
+                return next
+              })
             }
           }}
         />
@@ -465,8 +777,8 @@ function RequestModal({
     return (
       <Form.Control
         type={inputType}
-        minLength={field.longueur_minimale ?? undefined}
-        maxLength={field.longueur_maximale ?? undefined}
+        minLength={cardField?.longueur_minimale ?? undefined}
+        maxLength={cardField?.longueur_maximale ?? undefined}
         step={field.type_champ === 'NOMBRE_DECIMAL' ? 'any' : undefined}
         {...commonProps}
       />
@@ -487,12 +799,12 @@ function RequestModal({
 
           <Modal.Body>
             {error && <Alert variant="danger">{error}</Alert>}
+            {identityWarning && <Alert variant="warning">{identityWarning}</Alert>}
 
             <div className="reference-subsection">
-              <h3>1. Campagne de recensement</h3>
+              <h3>Campagne</h3>
               <p>
-                Choisissez la campagne dans laquelle cette personne
-                doit être recensée.
+                Choisissez la campagne concernée.
               </p>
 
               <Form.Group controlId="request-campaign">
@@ -530,47 +842,84 @@ function RequestModal({
             {selectedCampaign && (
               <>
                 <div className="reference-subsection">
-                  <h3>2. Personne à recenser</h3>
-
-                  <Form.Group controlId="request-person">
-                    <Form.Label>Personne *</Form.Label>
-                    <Form.Select
-                      required
-                      value={form.personne}
-                      onChange={(event) =>
-                        setForm((current) => ({
-                          ...current,
-                          personne: event.target.value,
-                        }))
-                      }
-                    >
-                      <option value="">Rechercher une personne</option>
-                      {people.map((person) => (
-                        <option key={person.id} value={person.id}>
-                          {person.prenoms} {person.nom} ·{' '}
-                          {person.identifiant_interne}
-                        </option>
-                      ))}
-                    </Form.Select>
-                  </Form.Group>
-
-                  <Button
-                    className="mt-3"
-                    variant="outline-primary"
-                    onClick={() => {
-                      setError(null)
-                      setShowPersonForm(true)
-                    }}
-                  >
-                    <i className="bi bi-person-plus me-2" />
-                    Enregistrer une nouvelle personne
-                  </Button>
-                </div>
-
-                <div className="reference-subsection">
-                  <h3>3. Informations de la carte</h3>
+                  <h3>Formulaire de recensement</h3>
+                  <p className="text-secondary">
+                    Renseignez les informations demandées pour cette campagne.
+                  </p>
 
                   <div className="row g-3">
+                    {!editingRequest && (
+                      <div className="col-12">
+                        <Form.Group controlId="request-existing-person">
+                          <Form.Label>Identité déjà enregistrée (facultatif)</Form.Label>
+                          <Form.Select
+                            value={form.personne}
+                            onChange={(event) => {
+                              const person = people.find(
+                                (item) => item.id === Number(event.target.value),
+                              )
+                              setForm((current) => ({ ...current, personne: event.target.value }))
+                              if (person) {
+                                setFieldValues((current) => ({
+                                  ...current,
+                                  'person:nom': person.nom,
+                                  'person:prenoms': person.prenoms,
+                                  'person:sexe': person.sexe ?? '',
+                                  'person:date_naissance': person.date_naissance ?? '',
+                                  'person:lieu_naissance': person.lieu_naissance ?? '',
+                                  'person:ville_residence': person.ville_residence ?? '',
+                                  'person:nationalite': person.nationalite ?? '',
+                                  'person:telephone': person.telephone ?? '',
+                                  'person:email': person.email ?? '',
+                                  'person:matricule': person.identifiants?.[0]?.valeur ?? '',
+                                }))
+                              }
+                            }}
+                          >
+                            <option value="">Créer une nouvelle identité</option>
+                            {people.map((person) => (
+                              <option key={person.id} value={person.id}>
+                                {person.prenoms} {person.nom} · {person.identifiant_interne}
+                              </option>
+                            ))}
+                          </Form.Select>
+                        </Form.Group>
+                      </div>
+                    )}
+                    {matchingPeople.length > 0 && (
+                      <div className="col-12">
+                        <Alert variant="warning">
+                          Une identité similaire existe. Sélectionnez-la pour éviter un doublon.
+                          <Form.Select
+                            className="mt-2"
+                            value={form.personne}
+                            onChange={(event) => {
+                              const person = matchingPeople.find(
+                                (item) => item.id === Number(event.target.value),
+                              )
+                              setForm((current) => ({ ...current, personne: event.target.value }))
+                              if (person) {
+                                setFieldValues((current) => ({
+                                  ...current,
+                                  'person:nom': person.nom,
+                                  'person:prenoms': person.prenoms,
+                                  'person:telephone': person.telephone ?? '',
+                                  'person:email': person.email ?? '',
+                                  'person:matricule': person.identifiants?.[0]?.valeur ?? '',
+                                }))
+                              }
+                            }}
+                          >
+                            <option value="">Choisir une identité</option>
+                            {matchingPeople.map((person) => (
+                              <option key={person.id} value={person.id}>
+                                {person.prenoms} {person.nom} · {person.identifiant_interne}
+                              </option>
+                            ))}
+                          </Form.Select>
+                        </Alert>
+                      </div>
+                    )}
                     <div className="col-md-6">
                       <Form.Group controlId="request-origin">
                         <Form.Label>Origine *</Form.Label>
@@ -612,63 +961,18 @@ function RequestModal({
                         </Form.Select>
                       </Form.Group>
                     </div>
-                  </div>
-
-                  {activeFields.length > 0 && (
-                    <div className="mt-4">
-                      <h4>Formulaire spécifique</h4>
-                      <p className="text-secondary">
-                        Ces champs sont définis pour le type de carte
-                        de cette campagne.
-                      </p>
-
-                      <div className="row g-3">
-                        {activeFields.map((field) => (
-                          <div
-                            className="col-md-6"
-                            key={field.id ?? field.code}
-                          >
-                            <Form.Group
-                              controlId={`request-field-${field.code}`}
-                            >
-                              <Form.Label>
-                                {field.libelle}
-                                {field.obligatoire ? ' *' : ''}
-                              </Form.Label>
-
-                              {renderField(field)}
-
-                              {field.aide && (
-                                <Form.Text>{field.aide}</Form.Text>
-                              )}
-                            </Form.Group>
-                          </div>
-                        ))}
+                    {activeFields.map((field) => (
+                      <div className="col-md-6" key={field.key}>
+                        <Form.Group controlId={`request-field-${field.key}`}>
+                          <Form.Label>
+                            {field.libelle}{field.obligatoire ? ' *' : ''}
+                          </Form.Label>
+                          {renderField(field)}
+                          {field.aide && <Form.Text>{field.aide}</Form.Text>}
+                        </Form.Group>
                       </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="reference-subsection">
-                  <h3>4. Documents justificatifs</h3>
-
-                  <Form.Group controlId="request-documents">
-                    <Form.Label>
-                      Documents (PDF, JPEG ou PNG, 10 Mo maximum par fichier)
-                    </Form.Label>
-                    <Form.Control
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      multiple
-                     onChange={(event) => {
-                        const input = event.currentTarget as HTMLInputElement
-
-                        setDocuments(
-                            Array.from(input.files ?? []),
-                         )
-                      }}
-                      type="file"
-                    />
-                  </Form.Group>
+                    ))}
+                  </div>
                 </div>
               </>
             )}
@@ -706,6 +1010,53 @@ function RequestModal({
 
           <Modal.Body>
             {error && <Alert variant="danger">{error}</Alert>}
+            {identityChecked && matchingPeople.length === 0 && (
+              <Alert variant="success">Aucune correspondance trouvée avec les critères saisis.</Alert>
+            )}
+            {matchingPeople.length > 0 && (
+              <Alert variant="warning">
+                <strong>Correspondance(s) à vérifier manuellement</strong>
+                <div className="d-grid gap-2 mt-2">
+                  {matchingPeople.map((person) => (
+                    <div className="d-flex align-items-center justify-content-between gap-2" key={person.id}>
+                      <span>
+                        {person.prenoms} {person.nom} · {person.identifiant_interne}
+                        {person.doublons_potentiels?.length
+                          ? ` · autres correspondances : ${person.doublons_potentiels.join(', ')}`
+                          : ''}
+                      </span>
+                      <Button
+                        onClick={() => {
+                          setForm((current) => ({ ...current, personne: String(person.id) }))
+                          setIdentityWarning(`Identité existante ${person.identifiant_interne} réutilisée. Vérifiez les informations du dossier avant soumission.`)
+                          setShowPersonForm(false)
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="outline-primary"
+                      >
+                        Réutiliser
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+                <Form.Check
+                  className="mt-3"
+                  checked={createAfterMatchReview}
+                  label="J’ai vérifié ces résultats et confirme qu’il s’agit d’une nouvelle personne"
+                  onChange={(event) => setCreateAfterMatchReview(event.target.checked)}
+                />
+              </Alert>
+            )}
+            <Button
+              className="mb-3"
+              disabled={creatingPerson}
+              onClick={() => void verifyPersonIdentity()}
+              type="button"
+              variant="outline-primary"
+            >
+              {creatingPerson ? <Spinner animation="border" size="sm" /> : 'Vérifier si la personne existe'}
+            </Button>
 
             <div className="row g-3">
               <div className="col-md-6">
@@ -714,12 +1065,7 @@ function RequestModal({
                   <Form.Control
                     required
                     value={personForm.nom}
-                    onChange={(event) =>
-                      setPersonForm({
-                        ...personForm,
-                        nom: event.target.value,
-                      })
-                    }
+                    onChange={(event) => updatePersonForm('nom', event.target.value)}
                   />
                 </Form.Group>
               </div>
@@ -730,12 +1076,7 @@ function RequestModal({
                   <Form.Control
                     required
                     value={personForm.prenoms}
-                    onChange={(event) =>
-                      setPersonForm({
-                        ...personForm,
-                        prenoms: event.target.value,
-                      })
-                    }
+                    onChange={(event) => updatePersonForm('prenoms', event.target.value)}
                   />
                 </Form.Group>
               </div>
@@ -745,12 +1086,7 @@ function RequestModal({
                   <Form.Label>Sexe</Form.Label>
                   <Form.Select
                     value={personForm.sexe}
-                    onChange={(event) =>
-                      setPersonForm({
-                        ...personForm,
-                        sexe: event.target.value,
-                      })
-                    }
+                    onChange={(event) => updatePersonForm('sexe', event.target.value)}
                   >
                     <option value="">Non renseigné</option>
                     <option value="HOMME">Homme</option>
@@ -766,12 +1102,7 @@ function RequestModal({
                   <Form.Control
                     type="date"
                     value={personForm.date_naissance}
-                    onChange={(event) =>
-                      setPersonForm({
-                        ...personForm,
-                        date_naissance: event.target.value,
-                      })
-                    }
+                    onChange={(event) => updatePersonForm('date_naissance', event.target.value)}
                   />
                 </Form.Group>
               </div>
@@ -781,12 +1112,7 @@ function RequestModal({
                   <Form.Label>Lieu de naissance</Form.Label>
                   <Form.Control
                     value={personForm.lieu_naissance}
-                    onChange={(event) =>
-                      setPersonForm({
-                        ...personForm,
-                        lieu_naissance: event.target.value,
-                      })
-                    }
+                    onChange={(event) => updatePersonForm('lieu_naissance', event.target.value)}
                   />
                 </Form.Group>
               </div>
@@ -796,12 +1122,7 @@ function RequestModal({
                   <Form.Label>Ville de résidence</Form.Label>
                   <Form.Control
                     value={personForm.ville_residence}
-                    onChange={(event) =>
-                      setPersonForm({
-                        ...personForm,
-                        ville_residence: event.target.value,
-                      })
-                    }
+                    onChange={(event) => updatePersonForm('ville_residence', event.target.value)}
                   />
                 </Form.Group>
               </div>
@@ -811,12 +1132,7 @@ function RequestModal({
                   <Form.Label>Nationalité</Form.Label>
                   <Form.Control
                     value={personForm.nationalite}
-                    onChange={(event) =>
-                      setPersonForm({
-                        ...personForm,
-                        nationalite: event.target.value,
-                      })
-                    }
+                    onChange={(event) => updatePersonForm('nationalite', event.target.value)}
                   />
                 </Form.Group>
               </div>
@@ -827,12 +1143,7 @@ function RequestModal({
                   <Form.Control
                     type="tel"
                     value={personForm.telephone}
-                    onChange={(event) =>
-                      setPersonForm({
-                        ...personForm,
-                        telephone: event.target.value,
-                      })
-                    }
+                    onChange={(event) => updatePersonForm('telephone', event.target.value)}
                   />
                 </Form.Group>
               </div>
@@ -843,12 +1154,46 @@ function RequestModal({
                   <Form.Control
                     type="email"
                     value={personForm.email}
-                    onChange={(event) =>
-                      setPersonForm({
-                        ...personForm,
-                        email: event.target.value,
-                      })
-                    }
+                    onChange={(event) => updatePersonForm('email', event.target.value)}
+                  />
+                </Form.Group>
+              </div>
+              <div className="col-md-5">
+                <Form.Group>
+                  <Form.Label>Matricule / identifiant officiel</Form.Label>
+                  <Form.Control
+                    onChange={(event) => updatePersonForm('matricule', event.target.value)}
+                    value={personForm.matricule}
+                  />
+                </Form.Group>
+              </div>
+              <div className="col-md-7">
+                <Form.Group>
+                  <Form.Label>Type d’identifiant</Form.Label>
+                  <Form.Select
+                    onChange={(event) => updatePersonForm(
+                      'type_identifiant',
+                      event.target.value as PersonForm['type_identifiant'],
+                    )}
+                    value={personForm.type_identifiant}
+                  >
+                    <option value="MATRICULE_ETUDIANT">Matricule étudiant</option>
+                    <option value="MATRICULE_PROFESSIONNEL">Matricule professionnel</option>
+                    <option value="IDENTIFIANT_EXTERNE">Autre identifiant officiel</option>
+                  </Form.Select>
+                </Form.Group>
+              </div>
+              <div className="col-12">
+                <Form.Group>
+                  <Form.Label>Photographie (JPEG/PNG, 5 Mo maximum)</Form.Label>
+                  <Form.Control
+                    accept="image/jpeg,image/png"
+                    onChange={(event) => {
+                      if (event.currentTarget instanceof HTMLInputElement) {
+                        setPersonPhoto(event.currentTarget.files?.[0] ?? null)
+                      }
+                    }}
+                    type="file"
                   />
                 </Form.Group>
               </div>
@@ -862,7 +1207,14 @@ function RequestModal({
             >
               Annuler
             </Button>
-            <Button disabled={creatingPerson} type="submit">
+            <Button
+              disabled={
+                creatingPerson ||
+                !identityChecked ||
+                (matchingPeople.length > 0 && !createAfterMatchReview)
+              }
+              type="submit"
+            >
               {creatingPerson ? (
                 <Spinner animation="border" size="sm" />
               ) : (
@@ -876,7 +1228,150 @@ function RequestModal({
   )
 }
 
+type RequestHistoryEntry = {
+  type: string
+  action: string
+  details: string
+  date: string
+  acteur: string
+}
+
+type PersonHistoryEntry = {
+  id: number
+  action: string
+  motif: string
+  cree_le: string
+  utilisateur: string
+}
+
+function RequestDetailsModal({
+  request,
+  person,
+  cardType,
+  campaign,
+  onHide,
+}: {
+  request: CardRequest
+  person?: PersonOption
+  cardType?: CampaignCardType
+  campaign?: Campaign
+  onHide: () => void
+}) {
+  const [requestHistory, setRequestHistory] = useState<RequestHistoryEntry[]>([])
+  const [personHistory, setPersonHistory] = useState<PersonHistoryEntry[]>([])
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyError, setHistoryError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      apiRequest<RequestHistoryEntry[]>(`/demandes-cartes/${request.id}/historique/`),
+      person
+        ? apiRequest<PersonHistoryEntry[]>(`/personnes/${person.id}/historique/`)
+        : Promise.resolve([]),
+    ]).then(([requestItems, personItems]) => {
+      if (active) {
+        setRequestHistory(requestItems ?? [])
+        setPersonHistory(personItems ?? [])
+      }
+    }).catch((historyLoadError: unknown) => {
+      if (active) setHistoryError(apiErrorMessage(historyLoadError))
+    }).finally(() => {
+      if (active) setHistoryLoading(false)
+    })
+    return () => { active = false }
+  }, [request.id, person])
+
+  const specificFields = Object.entries(request.informations_specifiques).map(
+    ([code, value]) => ({
+      label: cardType?.champs.find((field) => field.code === code)?.libelle ?? code,
+      value: Array.isArray(value) ? value.join(', ') : String(value ?? '—'),
+    }),
+  )
+
+  return (
+    <Modal onHide={onHide} scrollable show size="lg">
+      <Modal.Header closeButton>
+        <Modal.Title>Dossier {request.reference}</Modal.Title>
+      </Modal.Header>
+      <Modal.Body>
+        <div className="d-flex align-items-center gap-3 mb-4">
+          {person?.photographie
+            ? <img alt="" src={person.photographie} style={{ width: 72, height: 72, borderRadius: '50%', objectFit: 'cover' }} />
+            : <i aria-hidden="true" className="bi bi-person-circle fs-1 text-secondary" />}
+          <div>
+            <h2 className="h5 mb-1">{person ? `${person.prenoms} ${person.nom}` : `Personne #${request.personne}`}</h2>
+            <div className="text-secondary">{person?.identifiant_interne ?? 'Identifiant indisponible'}</div>
+          </div>
+        </div>
+        <dl className="row">
+          <dt className="col-sm-4">Type de carte</dt><dd className="col-sm-8">{cardType?.nom ?? `Type #${request.type_carte}`}</dd>
+          <dt className="col-sm-4">Campagne</dt><dd className="col-sm-8">{campaign?.nom ?? '—'}</dd>
+          <dt className="col-sm-4">État</dt><dd className="col-sm-8">{requestStatusLabels[request.statut]}</dd>
+          <dt className="col-sm-4">Source</dt><dd className="col-sm-8">{request.source_collecte}</dd>
+          <dt className="col-sm-4">Agent responsable</dt><dd className="col-sm-8">{request.agent_responsable ?? '—'}</dd>
+          <dt className="col-sm-4">Date de recensement</dt><dd className="col-sm-8">{request.date_demande}</dd>
+          {person?.date_naissance && <><dt className="col-sm-4">Date de naissance</dt><dd className="col-sm-8">{person.date_naissance}</dd></>}
+          {person?.telephone && <><dt className="col-sm-4">Téléphone</dt><dd className="col-sm-8">{person.telephone}</dd></>}
+          {person?.email && <><dt className="col-sm-4">E-mail</dt><dd className="col-sm-8">{person.email}</dd></>}
+        </dl>
+        <h3 className="h6 mt-4">Informations spécifiques</h3>
+        {specificFields.length === 0 ? <p className="text-secondary">Aucune information spécifique.</p> : (
+          <dl className="row">
+            {specificFields.map((field) => (
+              <Fragment key={field.label}>
+                <dt className="col-sm-4">{field.label}</dt><dd className="col-sm-8">{field.value || '—'}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        )}
+        <h3 className="h6 mt-4">Documents et fichiers</h3>
+        {request.documents.length === 0 ? <p className="text-secondary">Aucun document joint.</p> : (
+          <ul>
+            {request.documents.map((document) => (
+              <li key={document.id}>
+                <a href={document.fichier} rel="noreferrer" target="_blank">
+                  {document.libelle}
+                </a>
+                {document.champ_code && <span className="text-secondary"> · {document.champ_code}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <h3 className="h6 mt-4">Historique</h3>
+        {historyError && <Alert variant="danger">{historyError}</Alert>}
+        {historyLoading ? <Spinner animation="border" size="sm" /> : (
+          <div className="d-grid gap-2">
+            {[...requestHistory.map((entry) => ({
+              date: entry.date,
+              title: `${entry.type} · ${entry.action}`,
+              detail: [entry.details, entry.acteur].filter(Boolean).join(' · '),
+            })), ...personHistory.map((entry) => ({
+              date: entry.cree_le,
+              title: `Identité · ${entry.action}`,
+              detail: [entry.motif, entry.utilisateur].filter(Boolean).join(' · '),
+            }))]
+              .sort((left, right) => right.date.localeCompare(left.date))
+              .map((entry, index) => (
+                <div className="border-start border-2 ps-3 py-1" key={`${entry.date}-${index}`}>
+                  <strong className="small">{entry.title}</strong>
+                  <div className="small text-secondary">{new Date(entry.date).toLocaleString('fr-FR')}</div>
+                  {entry.detail && <div className="small">{entry.detail}</div>}
+                </div>
+              ))}
+          </div>
+        )}
+      </Modal.Body>
+      <Modal.Footer>
+        <Button onClick={onHide} variant="secondary">Fermer</Button>
+      </Modal.Footer>
+    </Modal>
+  )
+}
+
 export function DemandesPage() {
+  const { user } = useAuth()
+  const canCreate = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN' || user?.role === 'AGENT'
   const [items, setItems] = useState<CardRequest[]>([])
   const [people, setPeople] = useState<PersonOption[]>([])
   const [structures, setStructures] = useState<StructureOption[]>([])
@@ -892,6 +1387,7 @@ export function DemandesPage() {
   const [success, setSuccess] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<CardRequest | null>(null)
+  const [viewing, setViewing] = useState<CardRequest | null>(null)
   const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
@@ -968,19 +1464,28 @@ export function DemandesPage() {
     ])
   }
 
-  async function saved(request: CardRequest, files: File[]) {
+  async function saved(
+    request: CardRequest,
+    files: File[],
+    dynamicFiles: { champ_code: string; fichier: File }[],
+  ) {
     setModalOpen(false)
     setEditing(null)
     setSuccess(`Demande ${request.reference} soumise.`)
     setError(null)
 
-    if (files.length > 0) {
+    const uploads = [
+      ...files.map((fichier) => ({ fichier, champ_code: '' })),
+      ...dynamicFiles,
+    ]
+    if (uploads.length > 0) {
       try {
-        for (const file of files) {
+        for (const upload of uploads) {
           const body = new FormData()
           body.set('demande', String(request.id))
-          body.set('libelle', file.name)
-          body.set('fichier', file)
+          body.set('champ_code', upload.champ_code)
+          body.set('libelle', upload.fichier.name)
+          body.set('fichier', upload.fichier)
 
           requireData(
             await apiRequest('/documents-demandes/', {
@@ -1020,7 +1525,7 @@ export function DemandesPage() {
   return (
     <div className="page-content">
       <PageHeading
-        action={
+        action={canCreate ? (
           <Button
             onClick={() => {
               setEditing(null)
@@ -1030,7 +1535,7 @@ export function DemandesPage() {
             <i className="bi bi-plus-lg me-2" aria-hidden="true" />
             Nouveau recensement
           </Button>
-        }
+        ) : undefined}
         description="Collectez, consultez et suivez les personnes recensées dans les campagnes."
         title="Recensement"
       />
@@ -1234,6 +1739,14 @@ export function DemandesPage() {
                     </td>
 
                     <td className="text-end">
+                      <Button
+                        className="me-2"
+                        onClick={() => setViewing(item)}
+                        size="sm"
+                        variant="outline-secondary"
+                      >
+                        Détails
+                      </Button>
                       {item.statut === 'A_CORRIGER' && (
                         <Button
                           onClick={() => {
@@ -1279,6 +1792,15 @@ export function DemandesPage() {
           people={people}
           structures={structures}
           request={editing ?? undefined}
+        />
+      )}
+      {viewing && (
+        <RequestDetailsModal
+          campaign={campaignById.get(viewing.campagne ?? -1)}
+          cardType={typeById.get(viewing.type_carte)}
+          onHide={() => setViewing(null)}
+          person={peopleById.get(viewing.personne)}
+          request={viewing}
         />
       )}
     </div>
