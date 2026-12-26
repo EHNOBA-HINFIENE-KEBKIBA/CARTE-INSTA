@@ -8,3 +8,5 @@ python-dotenv
 Pillow
 openpyxl==3.1.5
 reportlab==4.4.4
+gunicorn==27.0.1
+whitenoise==6.12.0
