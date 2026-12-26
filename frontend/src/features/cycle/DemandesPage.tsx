@@ -1,5 +1,5 @@
 
-import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   Alert,
   Badge,
@@ -9,7 +9,7 @@ import {
   Spinner,
   Table,
 } from 'react-bootstrap'
-import { apiRequest } from '../../shared/api/client'
+import { apiRequest, downloadApiFile, resolveApiMediaUrl } from '../../shared/api/client'
 import { PageHeading } from '../../shared/components/PageHeading'
 import { PaginationControls } from '../../shared/components/PaginationControls'
 import { useAuth } from '../auth/useAuth'
@@ -33,8 +33,7 @@ import {
   type PersonOption,
 } from './types'
 import type { StructureType } from '../referentiels/types'
-
-const pageSize = 25
+import { personDestinationForCardField } from './unifiedRecensementFields'
 
 const requestStatuses = Object.keys(
   requestStatusLabels,
@@ -1244,17 +1243,97 @@ type PersonHistoryEntry = {
   utilisateur: string
 }
 
-function RequestDetailsModal({
+function PersonPhoto({
+  src,
+  size,
+  onClick,
+  alt,
+}: {
+  src?: string | null
+  size: number
+  onClick?: () => void
+  alt: string
+}) {
+  const [failedSource, setFailedSource] = useState<string | null>(null)
+
+  if (!src || failedSource === src) {
+    return (
+      <div
+        aria-label="Photographie indisponible"
+        className="request-person-photo-placeholder"
+        style={{ width: size, height: size }}
+        role="img"
+      >
+        <i aria-hidden="true" className="bi bi-person-fill" />
+      </div>
+    )
+  }
+
+  const image = (
+    <img
+      alt={alt}
+      onError={() => setFailedSource(src)}
+      src={resolveApiMediaUrl(src)}
+    />
+  )
+  return onClick ? (
+    <button
+      aria-label={`Agrandir la photo de ${alt}`}
+      className="request-person-photo request-person-photo-button"
+      onClick={onClick}
+      style={{ width: size, height: size }}
+      type="button"
+    >
+      {image}
+    </button>
+  ) : (
+    <div
+      className="request-person-photo"
+      style={{ width: size, height: size }}
+    >
+      {image}
+    </div>
+  )
+}
+
+function RequestDocumentPreview({
+  src,
+  label,
+}: {
+  src: string
+  label: string
+}) {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return (
+      <span aria-label={`Aperçu indisponible pour ${label}`} className="request-document-preview-placeholder">
+        <i aria-hidden="true" className="bi bi-image" />
+      </span>
+    )
+  }
+  return (
+    <img
+      alt={`Aperçu de ${label}`}
+      className="request-document-preview"
+      onError={() => setFailed(true)}
+      src={resolveApiMediaUrl(src)}
+    />
+  )
+}
+
+export function RequestDetailsModal({
   request,
   person,
   cardType,
   campaign,
+  structures,
   onHide,
 }: {
   request: CardRequest
   person?: PersonOption
   cardType?: CampaignCardType
   campaign?: Campaign
+  structures: StructureOption[]
   onHide: () => void
 }) {
   const [requestHistory, setRequestHistory] = useState<RequestHistoryEntry[]>([])
@@ -1282,66 +1361,268 @@ function RequestDetailsModal({
     return () => { active = false }
   }, [request.id, person])
 
-  const specificFields = Object.entries(request.informations_specifiques).map(
-    ([code, value]) => ({
-      label: cardType?.champs.find((field) => field.code === code)?.libelle ?? code,
-      value: Array.isArray(value) ? value.join(', ') : String(value ?? '—'),
-    }),
-  )
+  const personValues: Record<string, unknown> = {
+    sexe: person?.sexe,
+    date_naissance: person?.date_naissance,
+    lieu_naissance: person?.lieu_naissance,
+    ville_residence: person?.ville_residence,
+    nationalite: person?.nationalite,
+    telephone: person?.telephone,
+    email: person?.email,
+  }
+  const personLabels: Record<string, string> = {
+    sexe: 'Sexe',
+    date_naissance: 'Date de naissance',
+    lieu_naissance: 'Lieu de naissance',
+    ville_residence: 'Ville de résidence',
+    nationalite: 'Nationalité',
+    telephone: 'Téléphone',
+    email: 'E-mail',
+  }
+  const identityFields = new Map<string, { label: string; value: unknown }>()
+  Object.entries(personValues).forEach(([key, value]) => {
+    if (value !== null && value !== undefined && value !== '') {
+      identityFields.set(key, { label: personLabels[key], value })
+    }
+  })
+  person?.identifiants?.forEach((identifier) => {
+    if (identifier.valeur) {
+      identityFields.set(`identifier:${identifier.type_identifiant}`, {
+        label: identifier.type_identifiant === 'MATRICULE_ETUDIANT'
+          ? 'Matricule'
+          : identifier.type_identifiant === 'MATRICULE_PROFESSIONNEL'
+            ? 'Matricule professionnel'
+            : 'Identifiant officiel',
+        value: identifier.valeur,
+      })
+    }
+  })
+
+  const cardFields: { code: string; label: string; value: unknown }[] = []
+  for (const [code, value] of Object.entries(request.informations_specifiques)) {
+    const configuredField = cardType?.champs.find((field) => field.code === code)
+    if (value === null || value === undefined || value === '') continue
+    if (!configuredField) {
+      cardFields.push({
+        code,
+        label: code,
+        value: Array.isArray(value)
+          ? value.map((item) => String(item)).join(', ')
+          : typeof value === 'object'
+            ? JSON.stringify(value)
+            : String(value),
+      })
+      continue
+    }
+    if (configuredField.type_champ === 'PHOTO' || configuredField.type_champ === 'FICHIER') {
+      continue
+    }
+
+    const personField = personDestinationForCardField(configuredField)
+    if (personField && personField !== 'photographie') {
+      if (personField === 'nom' || personField === 'prenoms') {
+        const existingName = person?.[personField] ??
+          request.personne_resume?.[personField]
+        if (!existingName) {
+          identityFields.set(personField, { label: configuredField.libelle, value })
+        } else if (String(existingName) !== String(value)) {
+          identityFields.set(`card-value:${code}`, {
+            label: `${configuredField.libelle} (valeur du dossier)`,
+            value,
+          })
+        }
+        continue
+      }
+      const existing = identityFields.get(personField)
+      if (!existing) {
+        identityFields.set(personField, { label: configuredField.libelle, value })
+      } else if (String(existing.value) !== String(value)) {
+        identityFields.set(personField, {
+          ...existing,
+          value: `${String(existing.value)} · ${String(value)}`,
+        })
+      }
+      continue
+    }
+
+    const structureValue = (id: unknown): string => {
+      if (typeof id !== 'number' && typeof id !== 'string') return 'Structure indisponible'
+      const structure = structures.find((item) => item.id === Number(id))
+      return structure?.nom ?? 'Structure indisponible'
+    }
+    const renderedValue = configuredField.type_champ === 'STRUCTURE'
+      ? Array.isArray(value)
+        ? value.map(structureValue).join(', ')
+        : structureValue(value)
+      : Array.isArray(value)
+        ? value.map((item) => String(item)).join(', ')
+        : typeof value === 'object'
+          ? JSON.stringify(value)
+          : String(value)
+    cardFields.push({ code, label: configuredField.libelle, value: renderedValue })
+  }
+
+  const photoUrl = person?.photographie ?? request.personne_resume?.photographie
+  const personName = person
+    ? `${person.prenoms} ${person.nom}`
+    : request.personne_resume
+      ? `${request.personne_resume.prenoms} ${request.personne_resume.nom}`
+      : `Personne #${request.personne}`
+  const personIdentifier = person?.identifiant_interne ??
+    request.personne_resume?.identifiant_interne ??
+    'Identifiant indisponible'
+  const [photoExpanded, setPhotoExpanded] = useState(false)
+  const imageDocuments = request.documents.filter((document) => {
+    const filePath = document.fichier.split(/[?#]/, 1)[0]
+    return /\.(?:jpe?g|png|gif|webp)$/i.test(filePath || document.libelle)
+  })
+  const unattachedFileFields = Object.entries(request.informations_specifiques)
+    .flatMap(([code, value]) => {
+      const field = cardType?.champs.find((item) => item.code === code)
+      if (
+        field?.type_champ !== 'FICHIER' ||
+        typeof value !== 'string' ||
+        !value ||
+        request.documents.some((document) => document.champ_code === code)
+      ) {
+        return []
+      }
+      return [{ code, label: field.libelle, value }]
+    })
+  const [photoPreviewFailed, setPhotoPreviewFailed] = useState(false)
 
   return (
+    <>
     <Modal onHide={onHide} scrollable show size="lg">
       <Modal.Header closeButton>
-        <Modal.Title>Dossier {request.reference}</Modal.Title>
+        <Modal.Title>Consultation du dossier</Modal.Title>
       </Modal.Header>
       <Modal.Body>
-        <div className="d-flex align-items-center gap-3 mb-4">
-          {person?.photographie
-            ? <img alt="" src={person.photographie} style={{ width: 72, height: 72, borderRadius: '50%', objectFit: 'cover' }} />
-            : <i aria-hidden="true" className="bi bi-person-circle fs-1 text-secondary" />}
-          <div>
-            <h2 className="h5 mb-1">{person ? `${person.prenoms} ${person.nom}` : `Personne #${request.personne}`}</h2>
-            <div className="text-secondary">{person?.identifiant_interne ?? 'Identifiant indisponible'}</div>
+        <header className="request-details-header">
+          <PersonPhoto
+            alt={`Photographie de ${personName}`}
+            onClick={photoUrl ? () => setPhotoExpanded(true) : undefined}
+            size={116}
+            src={photoUrl}
+          />
+          <div className="request-details-heading">
+            <h2>{personName}</h2>
+            <div className="request-details-identity">{personIdentifier}</div>
+            <div className="d-flex flex-wrap align-items-center gap-2 mt-3">
+              <Badge bg="light" text="dark">{request.reference}</Badge>
+              <Badge
+                bg={
+                  ['VALIDEE', 'CONVERTIE'].includes(request.statut)
+                    ? 'success'
+                    : ['REFUSEE', 'ANNULEE'].includes(request.statut)
+                      ? 'danger'
+                      : 'primary'
+                }
+              >
+                {requestStatusLabels[request.statut]}
+              </Badge>
+            </div>
           </div>
-        </div>
-        <dl className="row">
-          <dt className="col-sm-4">Type de carte</dt><dd className="col-sm-8">{cardType?.nom ?? `Type #${request.type_carte}`}</dd>
-          <dt className="col-sm-4">Campagne</dt><dd className="col-sm-8">{campaign?.nom ?? '—'}</dd>
-          <dt className="col-sm-4">État</dt><dd className="col-sm-8">{requestStatusLabels[request.statut]}</dd>
-          <dt className="col-sm-4">Source</dt><dd className="col-sm-8">{request.source_collecte}</dd>
-          <dt className="col-sm-4">Agent responsable</dt><dd className="col-sm-8">{request.agent_responsable ?? '—'}</dd>
-          <dt className="col-sm-4">Date de recensement</dt><dd className="col-sm-8">{request.date_demande}</dd>
-          {person?.date_naissance && <><dt className="col-sm-4">Date de naissance</dt><dd className="col-sm-8">{person.date_naissance}</dd></>}
-          {person?.telephone && <><dt className="col-sm-4">Téléphone</dt><dd className="col-sm-8">{person.telephone}</dd></>}
-          {person?.email && <><dt className="col-sm-4">E-mail</dt><dd className="col-sm-8">{person.email}</dd></>}
-        </dl>
-        <h3 className="h6 mt-4">Informations spécifiques</h3>
-        {specificFields.length === 0 ? <p className="text-secondary">Aucune information spécifique.</p> : (
-          <dl className="row">
-            {specificFields.map((field) => (
-              <Fragment key={field.label}>
-                <dt className="col-sm-4">{field.label}</dt><dd className="col-sm-8">{field.value || '—'}</dd>
-              </Fragment>
-            ))}
+        </header>
+
+        <section className="request-details-section">
+          <h3>Identité et coordonnées</h3>
+          {identityFields.size === 0 ? (
+            <p className="text-secondary mb-0">Aucune autre information personnelle renseignée.</p>
+          ) : (
+            <dl className="request-details-grid">
+              {[...identityFields.entries()].map(([key, field]) => (
+                <div className="request-details-item" key={key}>
+                  <dt>{field.label}</dt>
+                  <dd>{String(field.value)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
+
+        <section className="request-details-section">
+          <h3>Informations liées à la carte</h3>
+          <dl className="request-details-grid">
+            {[
+              { code: 'type-carte', label: 'Type de carte', value: cardType?.nom },
+              { code: 'campagne', label: 'Campagne', value: campaign?.nom },
+              { code: 'annee-academique', label: 'Année académique', value: campaign?.annee_academique },
+              ...cardFields,
+            ]
+              .filter((field) => field.value !== null && field.value !== undefined && field.value !== '')
+              .map((field) => (
+                <div className="request-details-item" key={field.code}>
+                  <dt>{field.label}</dt><dd>{String(field.value)}</dd>
+                </div>
+              ))}
           </dl>
-        )}
-        <h3 className="h6 mt-4">Documents et fichiers</h3>
-        {request.documents.length === 0 ? <p className="text-secondary">Aucun document joint.</p> : (
-          <ul>
-            {request.documents.map((document) => (
-              <li key={document.id}>
-                <a href={document.fichier} rel="noreferrer" target="_blank">
-                  {document.libelle}
-                </a>
-                {document.champ_code && <span className="text-secondary"> · {document.champ_code}</span>}
-              </li>
+          <dl className="request-details-meta">
+            <div><dt>Source</dt><dd>{request.source_collecte}</dd></div>
+            <div><dt>Agent responsable</dt><dd>{request.agent_responsable ?? '—'}</dd></div>
+            <div><dt>Date de recensement</dt><dd>{request.date_demande}</dd></div>
+          </dl>
+        </section>
+
+        <section className="request-details-section">
+          <h3>Documents et justificatifs</h3>
+        {request.documents.length === 0 && unattachedFileFields.length === 0 ? <p className="text-secondary">Aucun document joint.</p> : (
+          <div className="request-document-list">
+            {unattachedFileFields.map((field) => (
+              <article className="request-document" key={field.code}>
+                <span className="request-document-preview-placeholder">
+                  <i aria-hidden="true" className="bi bi-file-earmark" />
+                </span>
+                <div className="request-document-info">
+                  <strong>{field.value}</strong>
+                  <span>{field.label} · fichier sans pièce jointe accessible</span>
+                </div>
+              </article>
             ))}
-          </ul>
+            {request.documents.map((document) => (
+              <article className="request-document" key={document.id}>
+                {imageDocuments.some((image) => image.id === document.id) && (
+                  <a
+                    href={resolveApiMediaUrl(document.fichier)}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    <RequestDocumentPreview
+                      label={document.libelle}
+                      src={document.fichier}
+                    />
+                  </a>
+                )}
+                <div className="request-document-info">
+                  <a href={resolveApiMediaUrl(document.fichier)} rel="noreferrer" target="_blank">
+                    {document.libelle}
+                  </a>
+                  <span>
+                    {document.fichier.split('.').pop()?.toUpperCase() ?? 'FICHIER'}
+                    {document.champ_code ? ` · ${cardType?.champs.find((field) => field.code === document.champ_code)?.libelle ?? document.champ_code}` : ''}
+                  </span>
+                </div>
+                <a
+                  aria-label={`Télécharger ${document.libelle}`}
+                  className="btn btn-sm btn-outline-secondary"
+                  download={document.libelle}
+                  href={resolveApiMediaUrl(document.fichier)}
+                >
+                  <i aria-hidden="true" className="bi bi-download" />
+                </a>
+              </article>
+            ))}
+          </div>
         )}
-        <h3 className="h6 mt-4">Historique</h3>
+        </section>
+
+        <section className="request-details-section">
+        <h3>Historique du dossier</h3>
         {historyError && <Alert variant="danger">{historyError}</Alert>}
         {historyLoading ? <Spinner animation="border" size="sm" /> : (
-          <div className="d-grid gap-2">
+          [...requestHistory, ...personHistory].length === 0
+            ? <p className="text-secondary mb-0">Aucun événement disponible.</p>
+            : <div className="request-history-list">
             {[...requestHistory.map((entry) => ({
               date: entry.date,
               title: `${entry.type} · ${entry.action}`,
@@ -1351,7 +1632,7 @@ function RequestDetailsModal({
               title: `Identité · ${entry.action}`,
               detail: [entry.motif, entry.utilisateur].filter(Boolean).join(' · '),
             }))]
-              .sort((left, right) => right.date.localeCompare(left.date))
+              .sort((left, right) => left.date.localeCompare(right.date))
               .map((entry, index) => (
                 <div className="border-start border-2 ps-3 py-1" key={`${entry.date}-${index}`}>
                   <strong className="small">{entry.title}</strong>
@@ -1361,11 +1642,32 @@ function RequestDetailsModal({
               ))}
           </div>
         )}
+        </section>
       </Modal.Body>
       <Modal.Footer>
         <Button onClick={onHide} variant="secondary">Fermer</Button>
       </Modal.Footer>
     </Modal>
+    <Modal
+      centered
+      onHide={() => setPhotoExpanded(false)}
+      show={photoExpanded}
+      size="lg"
+    >
+      <Modal.Header closeButton><Modal.Title>{personName}</Modal.Title></Modal.Header>
+      <Modal.Body className="text-center">
+        <img
+          alt={`Photographie de ${personName}`}
+          className="request-photo-expanded"
+          onError={() => setPhotoPreviewFailed(true)}
+          src={photoUrl ? resolveApiMediaUrl(photoUrl) : ''}
+        />
+        {photoPreviewFailed && (
+          <p className="text-secondary mb-0">La photographie n’est pas accessible.</p>
+        )}
+      </Modal.Body>
+    </Modal>
+    </>
   )
 }
 
@@ -1379,9 +1681,29 @@ export function DemandesPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
   const [queryInput, setQueryInput] = useState('')
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [campaignFilter, setCampaignFilter] = useState('')
+  const [typeFilter, setTypeFilter] = useState('')
+  const [sourceFilter, setSourceFilter] = useState('')
+  const [agentFilter, setAgentFilter] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState('')
+  const [filiereFilter, setFiliereFilter] = useState('')
+  const [niveauFilter, setNiveauFilter] = useState('')
+  const [dateStart, setDateStart] = useState('')
+  const [dateEnd, setDateEnd] = useState('')
+  const [ordering, setOrdering] = useState('-date_demande')
+  const [agents, setAgents] = useState<{ id: number; email: string }[]>([])
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [metrics, setMetrics] = useState({
+    total: 0,
+    soumis: 0,
+    traitement: 0,
+    valides: 0,
+    rejetes_a_verifier: 0,
+  })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -1390,43 +1712,99 @@ export function DemandesPage() {
   const [viewing, setViewing] = useState<CardRequest | null>(null)
   const [refresh, setRefresh] = useState(0)
 
-  useEffect(() => {
-    let active = true
-
-    const params = new URLSearchParams({
-      page: String(page),
-    })
-
+  const buildRequestParams = useCallback((includePage = true) => {
+    const params = new URLSearchParams()
+    if (includePage) {
+      params.set('page', String(page))
+      params.set('page_size', String(pageSize))
+      params.set('ordering', ordering)
+    }
     if (query) params.set('recherche', query)
     if (statusFilter) params.set('statut', statusFilter)
+    if (campaignFilter) params.set('campagne', campaignFilter)
+    if (typeFilter) params.set('type_carte', typeFilter)
+    if (sourceFilter) params.set('source', sourceFilter)
+    if (agentFilter) params.set('agent', agentFilter)
+    if (departmentFilter) params.set('departement', departmentFilter)
+    if (filiereFilter) params.set('filiere', filiereFilter)
+    if (niveauFilter) params.set('niveau', niveauFilter)
+    if (dateStart) params.set('date_debut', dateStart)
+    if (dateEnd) params.set('date_fin', dateEnd)
+    return params
+  }, [
+    page,
+    pageSize,
+    query,
+    statusFilter,
+    campaignFilter,
+    typeFilter,
+    sourceFilter,
+    agentFilter,
+    departmentFilter,
+    filiereFilter,
+    niveauFilter,
+    dateStart,
+    dateEnd,
+    ordering,
+  ])
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery(queryInput.trim())
+      setPage(1)
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [queryInput])
+
+  useEffect(() => {
+    let active = true
     Promise.all([
-      apiRequest<PageResult<CardRequest>>(
-        `/demandes-cartes/?${params}`,
-      ),
       fetchAll<PersonOption>('/personnes/'),
       fetchAll<StructureOption>('/structures/'),
       fetchAll<CampaignCardType>('/types-cartes/'),
       fetchAll<Campaign>('/campagnes/'),
+      fetchAll<{ id: number; email: string }>('/users/?role=AGENT'),
+    ])
+      .then(([personItems, structureItems, types, campaignItems, agentItems]) => {
+        if (!active) return
+        setPeople(personItems)
+        setStructures(structureItems)
+        setCardTypes(types)
+        setCampaigns(campaignItems)
+        setAgents(agentItems)
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(apiErrorMessage(loadError))
+      })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    const params = buildRequestParams(true)
+    Promise.all([
+      apiRequest<PageResult<CardRequest>>(
+        `/demandes-cartes/?${params}`,
+      ),
+      apiRequest<{
+        total: number
+        soumis: number
+        traitement: number
+        valides: number
+        rejetes_a_verifier: number
+      }>(`/demandes-cartes/indicateurs/?${buildRequestParams(false)}`),
     ])
       .then(
         ([
           response,
-          personItems,
-          structureItems,
-          types,
-          campaignItems,
+          metricsResponse,
         ]) => {
           const pageData = requireData(response)
-
           if (!active) return
-
           setItems(pageData.results)
           setTotal(pageData.count)
-          setPeople(personItems)
-          setStructures(structureItems)
-          setCardTypes(types)
-          setCampaigns(campaignItems)
+          setMetrics(requireData(metricsResponse))
           setError(null)
         },
       )
@@ -1440,7 +1818,24 @@ export function DemandesPage() {
     return () => {
       active = false
     }
-  }, [page, query, statusFilter, refresh])
+  }, [
+    page,
+    pageSize,
+    query,
+    statusFilter,
+    campaignFilter,
+    typeFilter,
+    sourceFilter,
+    agentFilter,
+    departmentFilter,
+    filiereFilter,
+    niveauFilter,
+    dateStart,
+    dateEnd,
+    ordering,
+    refresh,
+    buildRequestParams,
+  ])
 
   const peopleById = useMemo(
     () => new Map(people.map((person) => [person.id, person])),
@@ -1512,15 +1907,71 @@ export function DemandesPage() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    setLoading(true)
+    setQuery(queryInput.trim())
+    setPage(1)
+  }
 
-    const nextQuery = queryInput.trim()
+  function resetFilters() {
+    setSelectedIds(new Set())
+    setQueryInput('')
+    setQuery('')
+    setStatusFilter('')
+    setCampaignFilter('')
+    setTypeFilter('')
+    setSourceFilter('')
+    setAgentFilter('')
+    setDepartmentFilter('')
+    setFiliereFilter('')
+    setNiveauFilter('')
+    setDateStart('')
+    setDateEnd('')
+    setOrdering('-date_demande')
+    setPage(1)
+  }
 
-    if (nextQuery !== query || page !== 1) {
-      setLoading(true)
-      setPage(1)
-      setQuery(nextQuery)
+  function applyFilterPageReset() {
+    setLoading(true)
+    setPage(1)
+    setSelectedIds(new Set())
+  }
+
+  async function exportFiltered(selectedOnly: boolean) {
+    const params = buildRequestParams(false)
+    if (selectedOnly) {
+      selectedIds.forEach((id) => {
+        const item = items.find((request) => request.id === id)
+        if (item) params.append('personne', String(item.personne))
+      })
+    }
+    try {
+      await downloadApiFile(`/exports/demandes.csv?${params}`)
+      setSuccess(
+        selectedOnly
+          ? 'Export des dossiers sélectionnés téléchargé.'
+          : 'Export des résultats filtrés téléchargé.',
+      )
+    } catch (exportError) {
+      setError(apiErrorMessage(exportError))
     }
   }
+
+  const canExport = user?.role === 'SUPER_ADMIN'
+    || user?.role === 'ADMIN'
+    || user?.role === 'RESPONSABLE_PRODUCTION'
+  const departments = structures.filter(
+    (structure) => structure.type_structure === 'DEPARTEMENT',
+  )
+  const filieres = structures.filter(
+    (structure) =>
+      structure.type_structure === 'FILIERE'
+      && (!departmentFilter || structure.structure_parente === Number(departmentFilter)),
+  )
+  const levels = structures.filter(
+    (structure) =>
+      structure.type_structure === 'NIVEAU'
+      && (!filiereFilter || structure.structure_parente === Number(filiereFilter)),
+  )
 
   return (
     <div className="page-content">
@@ -1552,7 +2003,22 @@ export function DemandesPage() {
 
       {error && <Alert variant="danger">{error}</Alert>}
 
-      <div className="reference-toolbar">
+      <div className="request-management-metrics">
+        {[
+          ['total', 'Total', metrics.total],
+          ['soumis', 'Soumis', metrics.soumis],
+          ['traitement', 'En traitement', metrics.traitement],
+          ['valides', 'Validés', metrics.valides],
+          ['rejetes_a_verifier', 'À vérifier / rejetés', metrics.rejetes_a_verifier],
+        ].map(([key, label, value]) => (
+          <div className="request-management-metric" key={String(key)}>
+            <span>{label}</span>
+            <strong>{value as number}</strong>
+          </div>
+        ))}
+      </div>
+
+      <div className="request-management-toolbar">
         <Form
           className="reference-search"
           onSubmit={submitSearch}
@@ -1560,53 +2026,262 @@ export function DemandesPage() {
         >
           <i className="bi bi-search" aria-hidden="true" />
           <Form.Control
-            aria-label="Rechercher une demande"
-            onChange={(event) =>
-              setQueryInput(event.target.value)
-            }
-            placeholder="Référence ou nom de personne…"
+            aria-label="Rechercher un dossier"
+            onChange={(event) => setQueryInput(event.target.value)}
+            placeholder="Nom, matricule, identifiant ou référence…"
             value={queryInput}
           />
-          <Button type="submit" variant="outline-primary">
-            Rechercher
-          </Button>
+          <Button type="submit" variant="outline-primary">Rechercher</Button>
         </Form>
-
-        <div className="d-flex align-items-center gap-3">
-          <Form.Select
-            aria-label="Filtrer les demandes par statut"
-            onChange={(event) => {
-              setLoading(true)
-              setPage(1)
-              setStatusFilter(event.target.value)
-            }}
-            value={statusFilter}
-          >
-            <option value="">Tous les statuts</option>
-            {requestStatuses.map((status) => (
-              <option key={status} value={status}>
-                {requestStatusLabels[status]}
-              </option>
-            ))}
-          </Form.Select>
-
-          <span className="small text-secondary">
-            {total} demande(s)
-          </span>
-        </div>
+        {canExport && (
+          <div className="d-flex flex-wrap gap-2">
+            {selectedIds.size > 0 && (
+              <Button
+                onClick={() => void exportFiltered(true)}
+                size="sm"
+                variant="outline-primary"
+              >
+                Exporter la sélection ({selectedIds.size})
+              </Button>
+            )}
+            <Button
+              onClick={() => void exportFiltered(false)}
+              size="sm"
+              variant="outline-secondary"
+            >
+              Exporter les résultats
+            </Button>
+          </div>
+        )}
       </div>
+
+      <div className="request-management-filters">
+        <Form.Select
+          aria-label="Filtrer par campagne"
+          onChange={(event) => {
+            setCampaignFilter(event.target.value)
+            applyFilterPageReset()
+          }}
+          value={campaignFilter}
+        >
+          <option value="">Toutes les campagnes</option>
+          {campaigns.map((campaign) => (
+            <option key={campaign.id} value={campaign.id}>{campaign.nom}</option>
+          ))}
+        </Form.Select>
+        <Form.Select
+          aria-label="Filtrer par type de carte"
+          onChange={(event) => {
+            setTypeFilter(event.target.value)
+            applyFilterPageReset()
+          }}
+          value={typeFilter}
+        >
+          <option value="">Tous les types</option>
+          {cardTypes.map((type) => (
+            <option key={type.id} value={type.id}>{type.nom}</option>
+          ))}
+        </Form.Select>
+        <Form.Select
+          aria-label="Filtrer par statut"
+          onChange={(event) => {
+            setStatusFilter(event.target.value)
+            applyFilterPageReset()
+          }}
+          value={statusFilter}
+        >
+          <option value="">Tous les statuts</option>
+          {requestStatuses.map((status) => (
+            <option key={status} value={status}>{requestStatusLabels[status]}</option>
+          ))}
+        </Form.Select>
+        <Form.Select
+          aria-label="Filtrer par source"
+          onChange={(event) => {
+            setSourceFilter(event.target.value)
+            applyFilterPageReset()
+          }}
+          value={sourceFilter}
+        >
+          <option value="">Toutes les sources</option>
+          {Object.entries({
+            WEB_PUBLIC: 'Formulaire public',
+            AGENT: 'Agent',
+            MOBILE: 'Application mobile',
+            ADMINISTRATION: 'Administration',
+          }).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </Form.Select>
+        <Form.Select
+          aria-label="Filtrer par agent responsable"
+          onChange={(event) => {
+            setAgentFilter(event.target.value)
+            applyFilterPageReset()
+          }}
+          value={agentFilter}
+        >
+          <option value="">Tous les agents</option>
+          {agents.map((agent) => (
+            <option key={agent.id} value={agent.id}>{agent.email}</option>
+          ))}
+        </Form.Select>
+        <Form.Select
+          aria-label="Filtrer par département"
+          onChange={(event) => {
+            setDepartmentFilter(event.target.value)
+            setFiliereFilter('')
+            setNiveauFilter('')
+            applyFilterPageReset()
+          }}
+          value={departmentFilter}
+        >
+          <option value="">Tous les départements</option>
+          {departments.map((structure) => (
+            <option key={structure.id} value={structure.id}>{structure.nom}</option>
+          ))}
+        </Form.Select>
+        <Form.Select
+          aria-label="Filtrer par filière"
+          disabled={!departmentFilter}
+          onChange={(event) => {
+            setFiliereFilter(event.target.value)
+            setNiveauFilter('')
+            applyFilterPageReset()
+          }}
+          value={filiereFilter}
+        >
+          <option value="">Toutes les filières</option>
+          {filieres.map((structure) => (
+            <option key={structure.id} value={structure.id}>{structure.nom}</option>
+          ))}
+        </Form.Select>
+        <Form.Select
+          aria-label="Filtrer par niveau"
+          disabled={!filiereFilter}
+          onChange={(event) => {
+            setNiveauFilter(event.target.value)
+            applyFilterPageReset()
+          }}
+          value={niveauFilter}
+        >
+          <option value="">Tous les niveaux</option>
+          {levels.map((structure) => (
+            <option key={structure.id} value={structure.id}>{structure.nom}</option>
+          ))}
+        </Form.Select>
+        <Form.Control
+          aria-label="Date de début"
+          onChange={(event) => {
+            setDateStart(event.target.value)
+            applyFilterPageReset()
+          }}
+          type="date"
+          value={dateStart}
+        />
+        <Form.Control
+          aria-label="Date de fin"
+          min={dateStart || undefined}
+          onChange={(event) => {
+            setDateEnd(event.target.value)
+            applyFilterPageReset()
+          }}
+          type="date"
+          value={dateEnd}
+        />
+        <Button onClick={resetFilters} variant="outline-secondary">
+          Réinitialiser
+        </Button>
+      </div>
+
+      {[query, campaignFilter, typeFilter, statusFilter, sourceFilter, agentFilter,
+        departmentFilter, filiereFilter, niveauFilter, dateStart, dateEnd].some(Boolean) && (
+        <div className="request-active-filters" aria-label="Filtres actifs">
+          {[query, campaignFilter, typeFilter, statusFilter, sourceFilter, agentFilter,
+            departmentFilter, filiereFilter, niveauFilter, dateStart, dateEnd]
+            .some(Boolean) && (
+              <span>Filtres actifs</span>
+            )}
+          {query && <Badge bg="light" text="dark">Recherche : {query}</Badge>}
+          {campaignFilter && <Badge bg="light" text="dark">Campagne : {campaigns.find((item) => item.id === Number(campaignFilter))?.nom}</Badge>}
+          {typeFilter && <Badge bg="light" text="dark">Type : {cardTypes.find((item) => item.id === Number(typeFilter))?.nom}</Badge>}
+          {statusFilter && <Badge bg="light" text="dark">Statut : {requestStatusLabels[statusFilter as CardRequestStatus]}</Badge>}
+          {sourceFilter && <Badge bg="light" text="dark">Source : {sourceFilter}</Badge>}
+          {agentFilter && <Badge bg="light" text="dark">Agent : {agents.find((item) => item.id === Number(agentFilter))?.email}</Badge>}
+          {departmentFilter && <Badge bg="light" text="dark">Département : {departments.find((item) => item.id === Number(departmentFilter))?.nom}</Badge>}
+          {filiereFilter && <Badge bg="light" text="dark">Filière : {filieres.find((item) => item.id === Number(filiereFilter))?.nom}</Badge>}
+          {niveauFilter && <Badge bg="light" text="dark">Niveau : {levels.find((item) => item.id === Number(niveauFilter))?.nom}</Badge>}
+          {dateStart && <Badge bg="light" text="dark">Du : {dateStart}</Badge>}
+          {dateEnd && <Badge bg="light" text="dark">Au : {dateEnd}</Badge>}
+        </div>
+      )}
 
       <div className="reference-table-wrap">
         <Table className="reference-table" hover responsive>
           <thead>
             <tr>
+              <th aria-label="Sélection">
+                <Form.Check
+                  aria-label="Sélectionner tous les dossiers de cette page"
+                  checked={
+                    items.length > 0
+                    && items.every((item) => selectedIds.has(item.id))
+                  }
+                  onChange={(event) => {
+                    setSelectedIds((current) => {
+                      const next = new Set(current)
+                      items.forEach((item) => {
+                        if (event.target.checked) next.add(item.id)
+                        else next.delete(item.id)
+                      })
+                      return next
+                    })
+                  }}
+                  type="checkbox"
+                />
+              </th>
               <th>Photo</th>
-              <th>Référence / personne</th>
+              <th>
+                <button
+                  className="request-table-sort"
+                  onClick={() => setOrdering(
+                    ordering === 'reference' ? '-reference' : 'reference',
+                  )}
+                  type="button"
+                >
+                  Référence
+                  <i aria-hidden="true" className="bi bi-arrow-down-up ms-1" />
+                </button>
+              </th>
+              <th>
+                <button
+                  className="request-table-sort"
+                  onClick={() => setOrdering(
+                    ordering === 'personne__nom' ? '-personne__nom' : 'personne__nom',
+                  )}
+                  type="button"
+                >
+                  Identité
+                  <i aria-hidden="true" className="bi bi-arrow-down-up ms-1" />
+                </button>
+              </th>
               <th>Identifiant interne</th>
+              <th>Matricule</th>
               <th>Carte</th>
               <th>Campagne</th>
-              <th>Motif</th>
-              <th>Date</th>
+              <th>Structure</th>
+              <th>
+                <button
+                  className="request-table-sort"
+                  onClick={() => setOrdering(
+                    ordering === '-date_demande' ? 'date_demande' : '-date_demande',
+                  )}
+                  type="button"
+                >
+                  Date
+                  <i aria-hidden="true" className="bi bi-arrow-down-up ms-1" />
+                </button>
+              </th>
               <th>Source</th>
               <th>Statut</th>
               <th>Documents</th>
@@ -1617,75 +2292,96 @@ export function DemandesPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td className="table-state" colSpan={11}>
+                <td className="table-state" colSpan={14}>
                   <Spinner animation="border" size="sm" /> Chargement…
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
-                <td className="table-state" colSpan={11}>
+                <td className="table-state" colSpan={14}>
                   Aucune demande trouvée.
                 </td>
               </tr>
             ) : (
               items.map((item) => {
                 const person = peopleById.get(item.personne)
+                const photo = person?.photographie ?? item.personne_resume?.photographie
+                const personName = person
+                  ? `${person.prenoms} ${person.nom}`
+                  : item.personne_resume
+                    ? `${item.personne_resume.prenoms} ${item.personne_resume.nom}`
+                    : `Personne #${item.personne}`
+                const cardType = typeById.get(item.type_carte)
+                const matricule = person?.identifiants?.find(
+                  (identifier) => identifier.type_identifiant !== 'IDENTIFIANT_EXTERNE',
+                )?.valeur
+                  ?? person?.identifiants?.[0]?.valeur
+                  ?? String(
+                    Object.entries(item.informations_specifiques).find(
+                      ([code]) => code.toLocaleLowerCase('fr').includes('matricule'),
+                    )?.[1] ?? '',
+                  )
+                const structureNames = cardType?.champs
+                  .filter((field) =>
+                    field.type_champ === 'STRUCTURE'
+                    && ['DEPARTEMENT', 'FILIERE', 'NIVEAU'].includes(field.type_structure ?? ''),
+                  )
+                  .map((field) => {
+                    const value = item.informations_specifiques[field.code]
+                    const structure = structures.find(
+                      (itemStructure) => itemStructure.id === Number(value),
+                    )
+                    return structure?.nom
+                  })
+                  .filter((value): value is string => Boolean(value))
+                  .join(' · ')
 
                 return (
                   <tr key={item.id}>
                     <td>
-                      {person?.photographie ? (
-                        <img
-                          alt=""
-                          src={person.photographie}
-                          style={{
-                            height: '44px',
-                            width: '44px',
-                            objectFit: 'cover',
-                            borderRadius: '50%',
-                          }}
-                        />
-                      ) : (
-                        <div className="text-secondary text-center">
-                          <i className="bi bi-person-circle fs-3" />
-                        </div>
-                      )}
+                      <Form.Check
+                        aria-label={`Sélectionner ${item.reference}`}
+                        checked={selectedIds.has(item.id)}
+                        onChange={(event) => {
+                          setSelectedIds((current) => {
+                            const next = new Set(current)
+                            if (event.target.checked) next.add(item.id)
+                            else next.delete(item.id)
+                            return next
+                          })
+                        }}
+                        type="checkbox"
+                      />
                     </td>
-
                     <td>
-                      <div className="table-primary-text">
-                        {item.reference}
-                      </div>
-                      <div className="table-secondary-text">
-                        {person
-                          ? `${person.prenoms} ${person.nom}`
-                          : `Personne #${item.personne}`}
-                      </div>
+                      <PersonPhoto
+                        alt={`Photographie de ${personName}`}
+                        size={44}
+                        src={photo}
+                      />
                     </td>
-
+                    <td>
+                      <div className="table-primary-text">{item.reference}</div>
+                    </td>
+                    <td>
+                      <div className="table-primary-text">{personName}</div>
+                    </td>
                     <td className="table-code">
                       {person?.identifiant_interne ??
                         `Personne #${item.personne}`}
                     </td>
-
+                    <td className="table-code">{matricule || '—'}</td>
                     <td>
-                      {typeById.get(item.type_carte)?.nom ??
+                      {cardType?.nom ??
                         `Type #${item.type_carte}`}
                     </td>
-
                     <td>
                       {item.campagne
                         ? campaignById.get(item.campagne)?.nom ??
                           `#${item.campagne}`
                         : '—'}
                     </td>
-
-                    <td>
-                      {requestMotives.find(
-                        ([value]) => value === item.motif,
-                      )?.[1] ?? item.motif}
-                    </td>
-
+                    <td className="table-secondary-text">{structureNames || '—'}</td>
                     <td>{item.date_demande}</td>
 
                     <td>
@@ -1726,7 +2422,7 @@ export function DemandesPage() {
                         <div className="d-grid gap-1">
                           {item.documents.map((document) => (
                             <a
-                              href={document.fichier}
+                              href={resolveApiMediaUrl(document.fichier)}
                               key={document.id}
                               rel="noreferrer"
                               target="_blank"
@@ -1767,6 +2463,21 @@ export function DemandesPage() {
           </tbody>
         </Table>
 
+        <div className="request-pagination-toolbar">
+          <Form.Select
+            aria-label="Nombre de dossiers par page"
+            onChange={(event) => {
+              setLoading(true)
+              setPageSize(Number(event.target.value))
+              setPage(1)
+            }}
+            value={pageSize}
+          >
+            {[10, 25, 50, 100].map((size) => (
+              <option key={size} value={size}>{size} par page</option>
+            ))}
+          </Form.Select>
+        </div>
         <PaginationControls
           onChange={(nextPage) => {
             setLoading(true)
@@ -1801,6 +2512,7 @@ export function DemandesPage() {
           onHide={() => setViewing(null)}
           person={peopleById.get(viewing.personne)}
           request={viewing}
+          structures={structures}
         />
       )}
     </div>

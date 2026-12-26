@@ -1,4 +1,5 @@
 
+from datetime import date
 from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
@@ -8,9 +9,9 @@ from rest_framework import status
 from django.test import override_settings
 from rest_framework.test import APITestCase
 
-from apps.personnes.models import Personne
+from apps.personnes.models import IdentifiantPersonne, Personne
 from apps.campagnes.models import AffectationCampagne, Campagne, ElementCampagneAutorise
-from apps.structures.models import Structure
+from apps.structures.models import Appartenance, Structure
 from apps.types_cartes.models import ChampCarte, TypeCarte
 from .models import DemandeCarte
 
@@ -159,6 +160,170 @@ class DemandesCartesApiTests(APITestCase):
             status.HTTP_200_OK,
         )
         self.assertEqual(reponse.data["count"], 1)
+
+    def test_rechercher_demande_par_matricule_reference_et_identifiant_interne(self):
+        IdentifiantPersonne.objects.create(
+            personne=self.personne,
+            type_identifiant=IdentifiantPersonne.Type.MATRICE_ETUDIANT,
+            valeur="ETU-2026-042",
+        )
+        demande = DemandeCarte.objects.create(
+            personne=self.personne,
+            type_carte=self.type_carte,
+            origine=DemandeCarte.Origine.AGENT,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            agent_responsable=self.admin,
+        )
+
+        for recherche in (
+            "ETU-2026-042",
+            demande.reference,
+            self.personne.identifiant_interne,
+        ):
+            response = self.client.get(
+                reverse("demande-carte-list"),
+                {"recherche": recherche},
+            )
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.data["count"], 1)
+
+    def test_pagination_page_size_and_ordering(self):
+        for index in range(12):
+            DemandeCarte.objects.create(
+                personne=Personne.objects.create(
+                    nom=f"Nom{index:02d}",
+                    prenoms=f"Prenom{index:02d}",
+                ),
+                type_carte=self.type_carte,
+                origine=DemandeCarte.Origine.AGENT,
+                motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+                agent_responsable=self.admin,
+            )
+
+        response = self.client.get(
+            reverse("demande-carte-list"),
+            {"page": 2, "page_size": 10, "ordering": "personne__nom"},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 12)
+        self.assertEqual(len(response.data["results"]), 2)
+
+    def test_combiner_statut_campagne_source_et_dates(self):
+        campagne = Campagne.objects.create(
+            nom="Campagne filtrée",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+        )
+        DemandeCarte.objects.create(
+            personne=self.personne,
+            type_carte=self.type_carte,
+            campagne=campagne,
+            origine=DemandeCarte.Origine.CAMPAGNE,
+            source_collecte=DemandeCarte.SourceCollecte.WEB_PUBLIC,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            agent_responsable=self.admin,
+            statut=DemandeCarte.Statut.VALIDEE,
+            date_demande="2026-06-15",
+        )
+        response = self.client.get(
+            reverse("demande-carte-list"),
+            {
+                "campagne": campagne.pk,
+                "type_carte": self.type_carte.pk,
+                "statut": "VALIDEE",
+                "source": "WEB_PUBLIC",
+                "agent": self.admin.pk,
+                "date_debut": "2026-06-01",
+                "date_fin": "2026-06-30",
+            },
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 1)
+
+    def test_filtres_structure_departement_filiere_niveau(self):
+        department = Structure.objects.create(
+            nom="Informatique",
+            code="DEP_INFO",
+            type_structure=Structure.Type.DEPARTEMENT,
+            type_carte=self.type_carte,
+        )
+        track = Structure.objects.create(
+            nom="Génie logiciel",
+            code="GENIE_LOGICIEL",
+            type_structure=Structure.Type.FILIERE,
+            structure_parente=department,
+            type_carte=self.type_carte,
+        )
+        level = Structure.objects.create(
+            nom="Licence 1",
+            code="LICENCE_1",
+            type_structure=Structure.Type.NIVEAU,
+            structure_parente=track,
+            type_carte=self.type_carte,
+        )
+        Appartenance.objects.create(
+            personne=self.personne,
+            structure=department,
+            date_debut=date(2026, 1, 1),
+        )
+        Appartenance.objects.create(
+            personne=self.personne,
+            structure=track,
+            date_debut=date(2026, 1, 1),
+        )
+        Appartenance.objects.create(
+            personne=self.personne,
+            structure=level,
+            date_debut=date(2026, 1, 1),
+        )
+        DemandeCarte.objects.create(
+            personne=self.personne,
+            type_carte=self.type_carte,
+            origine=DemandeCarte.Origine.AGENT,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            agent_responsable=self.admin,
+        )
+
+        for param, structure in (
+            ("departement", department),
+            ("filiere", track),
+            ("niveau", level),
+        ):
+            response = self.client.get(
+                reverse("demande-carte-list"),
+                {param: structure.pk},
+            )
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.data["count"], 1)
+
+    def test_indicateurs_respectent_les_filtres_actifs(self):
+        campagne = Campagne.objects.create(
+            nom="Campagne indicateurs",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+        )
+        DemandeCarte.objects.create(
+            personne=self.personne,
+            type_carte=self.type_carte,
+            campagne=campagne,
+            origine=DemandeCarte.Origine.CAMPAGNE,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            agent_responsable=self.admin,
+            statut=DemandeCarte.Statut.VALIDEE,
+        )
+
+        response = self.client.get(
+            reverse("demande-carte-indicateurs"),
+            {"campagne": campagne.pk},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total"], 1)
+        self.assertEqual(response.data["valides"], 1)
 
     def test_refuser_doublon_ordinaire_dans_une_campagne(self):
         campagne = Campagne.objects.create(

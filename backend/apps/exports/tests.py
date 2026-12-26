@@ -57,6 +57,52 @@ class ExportsApiTests(APITestCase):
 
         self.assertIn("text/csv", reponse["Content-Type"])
 
+    def test_administrateur_peut_exporter_les_recensements_filtres(self):
+        modele = get_user_model()
+        admin = modele.objects.create_user(
+            email="admin.recensements.exports@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=modele.Role.ADMIN,
+        )
+        person = Personne.objects.create(nom="Diallo", prenoms="Amina")
+        card_type = TypeCarte.objects.create(
+            nom="Carte membre",
+            code="CARTE_MEMBRE_EXPORT",
+        )
+        campaign = Campagne.objects.create(
+            nom="Campagne export",
+            type_carte=card_type,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+        )
+        DemandeCarte.objects.create(
+            personne=person,
+            type_carte=card_type,
+            campagne=campaign,
+            origine=DemandeCarte.Origine.CAMPAGNE,
+            source_collecte=DemandeCarte.SourceCollecte.WEB_PUBLIC,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            agent_responsable=admin,
+            statut=DemandeCarte.Statut.VALIDEE,
+            date_demande="2026-06-15",
+        )
+        self.client.force_authenticate(admin)
+
+        response = self.client.get(
+            reverse("export-demandes-csv"),
+            {
+                "campagne": campaign.pk,
+                "type_carte": card_type.pk,
+                "statut": "VALIDEE",
+                "source": "WEB_PUBLIC",
+            },
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("text/csv", response["Content-Type"])
+        self.assertIn("Amina", response.content.decode("utf-8-sig"))
+        self.assertIn("Diallo", response.content.decode("utf-8-sig"))
+
     def test_formats_excel_pdf_et_zip_sont_generes(self):
         modele = get_user_model()
 

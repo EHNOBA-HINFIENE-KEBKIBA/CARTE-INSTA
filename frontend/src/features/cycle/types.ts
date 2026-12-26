@@ -74,7 +74,10 @@ export type CardRequest = {
   id: number
   reference: string
   personne: number
-  personne_resume?: PersonOption
+  personne_resume?: Pick<
+    PersonOption,
+    'id' | 'identifiant_interne' | 'nom' | 'prenoms' | 'photographie'
+  >
   type_carte: number
   campagne: number | null
   origine: string

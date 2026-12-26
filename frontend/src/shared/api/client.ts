@@ -2,6 +2,15 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 const TOKEN_STORAGE_KEY = 'insta.auth.tokens'
 const AUTH_INVALIDATED_EVENT = 'insta:auth-invalidated'
 
+export function resolveApiMediaUrl(path: string): string {
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(path)) return path
+  const apiBase = new URL(API_BASE_URL, window.location.origin)
+  const mediaPath = path.startsWith('/')
+    ? path
+    : `/media/${path.replace(/^\/+/, '')}`
+  return new URL(mediaPath, apiBase.origin).toString()
+}
+
 export type AuthTokens = {
   access: string
   refresh: string

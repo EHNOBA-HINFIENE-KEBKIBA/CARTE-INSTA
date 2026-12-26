@@ -6,7 +6,7 @@ from io import BytesIO, StringIO
 from pathlib import Path
 
 from django.http import HttpResponse
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.exceptions import ValidationError
@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 
 from apps.attributions.models import Attribution
 from apps.demandes.models import DemandeCarte
+from apps.demandes.views import demandes_accessibles_par
 from apps.structures.utils import structure_et_descendants
 from apps.types_cartes.models import ChampCarte
 from .models import EnregistrementExport, ProfilExport
@@ -396,6 +397,175 @@ class HistoriqueExportsView(generics.ListAPIView):
         if self.request.user.is_superuser:
             return queryset
         return queryset.filter(utilisateur=self.request.user)
+
+
+class ExporterDemandesView(APIView):
+    permission_classes = (PeutExporter,)
+
+    def get(self, request):
+        queryset = demandes_accessibles_par(request.user).select_related(
+            "personne",
+            "type_carte",
+            "campagne",
+            "agent_responsable",
+        ).prefetch_related("personne__identifiants")
+
+        campagne = request.query_params.get("campagne")
+        type_carte = request.query_params.get("type_carte")
+        statut = request.query_params.get("statut")
+        source = request.query_params.get("source")
+        agent = request.query_params.get("agent")
+        structure = request.query_params.get("structure")
+        departement = request.query_params.get("departement")
+        filiere = request.query_params.get("filiere")
+        niveau = request.query_params.get("niveau")
+        date_debut = request.query_params.get("date_debut")
+        date_fin = request.query_params.get("date_fin")
+        recherche = request.query_params.get("recherche", "").strip()
+
+        def positive(identifier, name):
+            if not identifier:
+                return None
+            if not identifier.isdigit() or int(identifier) < 1:
+                raise ValidationError({
+                    name: "Un identifiant positif est attendu.",
+                })
+            return int(identifier)
+
+        campagne_id = positive(campagne, "campagne")
+        type_carte_id = positive(type_carte, "type_carte")
+        agent_id = positive(agent, "agent")
+        structure_id = positive(structure, "structure")
+        departement_id = positive(departement, "departement")
+        filiere_id = positive(filiere, "filiere")
+        niveau_id = positive(niveau, "niveau")
+
+        if campagne_id:
+            queryset = queryset.filter(campagne_id=campagne_id)
+        if type_carte_id:
+            queryset = queryset.filter(type_carte_id=type_carte_id)
+        if agent_id:
+            queryset = queryset.filter(agent_responsable_id=agent_id)
+        if structure_id:
+            queryset = queryset.filter(
+                personne__appartenances__structure_id__in=structure_et_descendants(
+                    structure_id
+                )
+            ).distinct()
+        if statut:
+            if statut not in DemandeCarte.Statut.values:
+                raise ValidationError({"statut": "Statut de recensement invalide."})
+            queryset = queryset.filter(statut=statut)
+        if source:
+            if source not in DemandeCarte.SourceCollecte.values:
+                raise ValidationError({"source": "Source de collecte invalide."})
+            queryset = queryset.filter(source_collecte=source)
+        if date_debut:
+            queryset = queryset.filter(date_demande__gte=date_debut)
+        if date_fin:
+            queryset = queryset.filter(date_demande__lte=date_fin)
+        if recherche:
+            queryset = queryset.filter(
+                Q(reference__icontains=recherche)
+                | Q(personne__nom__icontains=recherche)
+                | Q(personne__prenoms__icontains=recherche)
+                | Q(personne__identifiant_interne__icontains=recherche)
+                | Q(personne__identifiants__valeur__icontains=recherche)
+            ).distinct()
+        if departement_id:
+            queryset = queryset.filter(
+                personne__appartenances__structure_id=departement_id,
+                personne__appartenances__active=True,
+            )
+        if filiere_id:
+            queryset = queryset.filter(
+                personne__appartenances__structure_id=filiere_id,
+                personne__appartenances__active=True,
+            )
+        if niveau_id:
+            queryset = queryset.filter(
+                personne__appartenances__structure_id=niveau_id,
+                personne__appartenances__active=True,
+            )
+
+        personnes = request.query_params.getlist("personne")
+        if personnes:
+            try:
+                person_ids = [int(person) for person in personnes]
+            except ValueError as erreur:
+                raise ValidationError({
+                    "personne": "Les identifiants de personne doivent être numériques.",
+                }) from erreur
+            queryset = queryset.filter(personne_id__in=person_ids)
+
+        format_fichier = request.query_params.get("format", "csv").lower()
+        if format_fichier != "csv":
+            raise ValidationError({
+                "format": "Format invalide. Utilisez CSV.",
+            })
+
+        buffer = StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow([
+            "Référence",
+            "Identifiant personne",
+            "Nom",
+            "Prénoms",
+            "Matricule",
+            "Type de carte",
+            "Campagne",
+            "Date",
+            "Source",
+            "Statut",
+        ])
+        demandes = list(queryset.distinct())
+        for demande in demandes:
+            matricule = demande.personne.identifiants.values_list(
+                "valeur", flat=True
+            ).first()
+            writer.writerow([
+                demande.reference,
+                demande.personne.identifiant_interne,
+                demande.personne.nom,
+                demande.personne.prenoms,
+                matricule or "",
+                demande.type_carte.nom,
+                demande.campagne.nom if demande.campagne else "",
+                demande.date_demande.isoformat(),
+                demande.source_collecte,
+                demande.statut,
+            ])
+
+        contenu = buffer.getvalue().encode("utf-8-sig")
+        content_type = "text/csv"
+        extension = "csv"
+
+        EnregistrementExport.objects.create(
+            utilisateur=request.user,
+            format_fichier=format_fichier.upper() if format_fichier != "pdf" else "PDF",
+            nombre_lignes=len(demandes),
+            type_carte_id=type_carte_id,
+            campagne_id=campagne_id,
+            criteres={
+                "module": "RECENSEMENT",
+                "recherche": recherche,
+                "structure": structure_id,
+                "departement": departement_id,
+                "filiere": filiere_id,
+                "niveau": niveau_id,
+                "statut": statut,
+                "source": source,
+                "agent": agent_id,
+                "date_debut": date_debut,
+                "date_fin": date_fin,
+                "personnes": [int(person) for person in personnes] if personnes else [],
+            },
+        )
+        response = HttpResponse(contenu, content_type=content_type)
+        response["Content-Disposition"] = (
+            f'attachment; filename="recensements-{timezone.localdate().isoformat()}.{extension}"'
+        )
+        return response
 
 
 class ApercuExportView(APIView):
