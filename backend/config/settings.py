@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
 
     "drf_spectacular",
+    "drf_spectacular_sidecar",
 
     "apps.accounts.apps.AccountsConfig",
     "apps.personnes.apps.PersonnesConfig",
@@ -362,6 +363,10 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
 
     "SERVE_INCLUDE_SCHEMA": False,
+
+    # Ressources Swagger hébergées localement
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
 }
 
 
