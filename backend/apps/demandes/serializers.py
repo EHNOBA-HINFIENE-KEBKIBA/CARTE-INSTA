@@ -315,6 +315,12 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
         validated_data["agent_responsable"] = (
             utilisateur if utilisateur.is_authenticated else None
         )
-        if utilisateur.is_authenticated and utilisateur.role == User.Role.AGENT:
+
+        if (
+            utilisateur.is_authenticated
+            and utilisateur.role == User.Role.AGENT
+            and "statut" not in self.initial_data
+        ):
             validated_data["statut"] = DemandeCarte.Statut.SOUMISE
+
         return super().create(validated_data)

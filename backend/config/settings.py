@@ -70,6 +70,7 @@ INSTALLED_APPS = [
 
     "drf_spectacular",
     "drf_spectacular_sidecar",
+    "storages",
 
     "apps.accounts.apps.AccountsConfig",
     "apps.personnes.apps.PersonnesConfig",
@@ -254,16 +255,76 @@ USE_TZ = True
 
 
 # ============================================================
-# 9. FICHIERS STATIQUES ET MEDIAS
+# 9. FICHIERS STATIQUES ET STOCKAGE DES MEDIAS
 # ============================================================
 
 STATIC_URL = "/static/"
-
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 MEDIA_URL = "/media/"
-
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Configuration du stockage des fichiers
+R2_ENABLED = os.getenv("R2_ENABLED", "False").lower() == "true"
+
+if R2_ENABLED:
+    R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID")
+    R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY")
+    R2_BUCKET_NAME = os.getenv("R2_BUCKET_NAME")
+    R2_ENDPOINT_URL = os.getenv("R2_ENDPOINT_URL")
+
+    r2_missing = [
+        name
+        for name, value in {
+            "R2_ACCESS_KEY_ID": R2_ACCESS_KEY_ID,
+            "R2_SECRET_ACCESS_KEY": R2_SECRET_ACCESS_KEY,
+            "R2_BUCKET_NAME": R2_BUCKET_NAME,
+            "R2_ENDPOINT_URL": R2_ENDPOINT_URL,
+        }.items()
+        if not value
+    ]
+
+    if r2_missing:
+        raise ValueError(
+            "Configuration R2 incomplète : "
+            + ", ".join(r2_missing)
+        )
+
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "access_key": R2_ACCESS_KEY_ID,
+                "secret_key": R2_SECRET_ACCESS_KEY,
+                "bucket_name": R2_BUCKET_NAME,
+                "endpoint_url": R2_ENDPOINT_URL,
+                "region_name": "auto",
+                "signature_version": "s3v4",
+                "addressing_style": "path",
+                "default_acl": None,
+                "querystring_auth": True,
+                "querystring_expire": 3600,
+                "file_overwrite": False,
+                "location": "",
+            },
+        },
+        "staticfiles": {
+            "BACKEND": (
+                "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            ),
+        },
+    }
+else:
+    STORAGES = {
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        },
+        "staticfiles": {
+            "BACKEND": (
+                "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            ),
+        },
+    }
 
 
 # ============================================================
