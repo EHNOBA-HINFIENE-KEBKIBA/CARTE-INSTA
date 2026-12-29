@@ -20,6 +20,9 @@ from django.conf.urls.static import static
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from config.r2_diagnostics import R2DiagnosticView
+
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path("api/", include("apps.accounts.urls")),
@@ -42,6 +45,10 @@ urlpatterns = [
     path("api/", include("apps.notifications.urls")),
     path("api/", include("apps.parametres.urls")),
     path("api/", include("apps.importations.urls")),
+    path(
+        "api/internal/r2-check/",
+         R2DiagnosticView.as_view(),
+         name="r2-diagnostic",),
 ]
 
 if settings.DEBUG:
