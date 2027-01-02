@@ -15,10 +15,17 @@ class DemandeCarteAdmin(admin.ModelAdmin):
         "personne",
         "type_carte",
         "motif",
+        "confirmation_personne",
         "statut",
         "date_demande",
     )
-    list_filter = ("statut", "origine", "motif", "type_carte")
+    list_filter = (
+        "statut",
+        "origine",
+        "motif",
+        "type_carte",
+        "confirmation_personne",
+    )
     search_fields = ("reference", "personne__nom", "personne__prenoms")
     readonly_fields = ("reference", "cree_le", "modifie_le")
     inlines = (DocumentDemandeInline,)

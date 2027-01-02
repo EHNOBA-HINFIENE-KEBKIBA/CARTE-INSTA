@@ -79,6 +79,11 @@ class DemandeCarte(models.Model):
         default=SourceCollecte.AGENT,
     )
     informations_specifiques = models.JSONField(default=dict, blank=True)
+    confirmation_personne = models.BooleanField(
+        null=True,
+        blank=True,
+        default=None,
+    )
     statut = models.CharField(
         max_length=30,
         choices=Statut.choices,

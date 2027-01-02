@@ -3,6 +3,11 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.campagnes.models import (
+    AffectationCampagne,
+    Campagne,
+    ElementCampagneAutorise,
+)
 from apps.personnes.models import Personne
 from apps.types_cartes.models import TypeCarte
 from .models import ConfigurationStructureType, ModeleStructure, Structure
@@ -217,6 +222,73 @@ class StructuresApiTests(APITestCase):
 
         self.assertEqual(lecture.status_code, status.HTTP_200_OK)
         self.assertEqual(creation.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_agent_ne_recoit_que_les_structures_autorisees_pour_ses_campagnes(self):
+        utilisateur_modele = get_user_model()
+        agent = utilisateur_modele.objects.create_user(
+            email="agent.perimetre.structures@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=utilisateur_modele.Role.AGENT,
+        )
+        type_carte = TypeCarte.objects.create(
+            nom="Carte ciblée",
+            code="CARTE_CIBLEE_STRUCTURE",
+        )
+        campagne = Campagne.objects.create(
+            nom="Campagne structures",
+            type_carte=type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.ACTIVE,
+        )
+        AffectationCampagne.objects.create(campagne=campagne, agent=agent)
+        departement = Structure.objects.create(
+            nom="Département autorisé",
+            code="DEP_AUT",
+            type_structure=Structure.Type.DEPARTEMENT,
+            type_carte=type_carte,
+        )
+        filiere = Structure.objects.create(
+            nom="Filière autorisée",
+            code="FIL_AUT",
+            type_structure=Structure.Type.FILIERE,
+            structure_parente=departement,
+            type_carte=type_carte,
+        )
+        autre = Structure.objects.create(
+            nom="Département interdit",
+            code="DEP_NON",
+            type_structure=Structure.Type.DEPARTEMENT,
+            type_carte=type_carte,
+        )
+        inactive = Structure.objects.create(
+            nom="Niveau inactif",
+            code="NIV_INACTIF",
+            type_structure=Structure.Type.NIVEAU,
+            structure_parente=filiere,
+            type_carte=type_carte,
+            active=False,
+        )
+        ElementCampagneAutorise.objects.create(
+            campagne=campagne,
+            structure=departement,
+        )
+        self.client.force_authenticate(agent)
+
+        structures = self.client.get(reverse("structure-list"))
+        ids = {row["id"] for row in structures.data["results"]}
+        self.assertEqual(ids, {departement.pk, filiere.pk})
+        self.assertNotIn(autre.pk, ids)
+        self.assertNotIn(inactive.pk, ids)
+
+        detail = self.client.get(
+            reverse("campagne-detail", args=[campagne.pk])
+        )
+        self.assertEqual(detail.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            {row["id"] for row in detail.data["structures_autorisees"]},
+            {departement.pk, filiere.pk},
+        )
 
     def test_modeles_preconfigures_et_configuration_personnalisee(self):
         modeles = self.client.get(reverse("modele-structure-list"))

@@ -98,6 +98,115 @@ class DemandesCartesApiTests(APITestCase):
             reponse.data,
         )
 
+    def test_valider_les_champs_depuis_le_snapshot_de_la_campagne(self):
+        ChampCarte.objects.create(
+            type_carte=self.type_carte,
+            libelle="Champ courant",
+            code="champ_courant",
+            type_champ=ChampCarte.TypeChamp.TEXTE,
+        )
+        snapshot = {
+            "version": 1,
+            "type_carte": {
+                "id": self.type_carte.pk,
+                "photographie_obligatoire": False,
+            },
+            "champs": [
+                {
+                    "id": 1,
+                    "code": "champ_historique",
+                    "libelle": "Champ historique",
+                    "type_champ": "TEXTE",
+                    "type_structure": "",
+                    "obligatoire": True,
+                    "options": [],
+                    "longueur_minimale": None,
+                    "longueur_maximale": None,
+                },
+            ],
+        }
+        campagne = Campagne.objects.create(
+            nom="Snapshot demande",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.ACTIVE,
+            formulaire_version=1,
+            formulaire_snapshot=snapshot,
+        )
+
+        accepted = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": self.personne.pk,
+                "type_carte": self.type_carte.pk,
+                "campagne": campagne.pk,
+                "origine": "CAMPAGNE",
+                "motif": "PREMIERE_DELIVRANCE",
+                "informations_specifiques": {"champ_historique": "valeur"},
+            },
+            format="json",
+        )
+        rejected = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": Personne.objects.create(
+                    nom="Nouvelle",
+                    prenoms="Configuration",
+                ).pk,
+                "type_carte": self.type_carte.pk,
+                "campagne": campagne.pk,
+                "origine": "CAMPAGNE",
+                "motif": "PREMIERE_DELIVRANCE",
+                "informations_specifiques": {"champ_courant": "valeur"},
+            },
+            format="json",
+        )
+
+        self.assertEqual(accepted.status_code, status.HTTP_201_CREATED, accepted.data)
+        self.assertEqual(rejected.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("champ_courant", rejected.data["informations_specifiques"])
+
+    def test_refuser_demande_sans_photo_principale_obligatoire(self):
+        self.type_carte.photographie_obligatoire = True
+        self.type_carte.save(update_fields=("photographie_obligatoire",))
+        response = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": self.personne.pk,
+                "type_carte": self.type_carte.pk,
+                "origine": "AGENT",
+                "motif": "PREMIERE_DELIVRANCE",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("personne", response.data)
+
+    def test_champ_photo_obligatoire_exige_aussi_la_photo_principale(self):
+        ChampCarte.objects.create(
+            type_carte=self.type_carte,
+            libelle="Portrait",
+            code="portrait",
+            type_champ=ChampCarte.TypeChamp.PHOTO,
+            obligatoire=True,
+        )
+        response = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": self.personne.pk,
+                "type_carte": self.type_carte.pk,
+                "origine": "AGENT",
+                "motif": "PREMIERE_DELIVRANCE",
+                "informations_specifiques": {"portrait": "portrait.jpg"},
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("personne", response.data)
+
     def test_refuser_sans_motif(self):
         demande = DemandeCarte.objects.create(
             personne=self.personne,
@@ -377,10 +486,21 @@ class DemandesCartesApiTests(APITestCase):
         AffectationCampagne.objects.create(campagne=campagne, agent=agent)
         self.client.force_authenticate(agent)
 
+        personne_response = self.client.post(
+            f"{reverse('personne-list')}?campagne={campagne.pk}",
+            {"nom": "Agent", "prenoms": "Autorisé"},
+            format="json",
+        )
+        self.assertEqual(
+            personne_response.status_code,
+            status.HTTP_201_CREATED,
+            personne_response.data,
+        )
+
         response = self.client.post(
             reverse("demande-carte-list"),
             {
-                "personne": self.personne.pk,
+                "personne": personne_response.data["id"],
                 "type_carte": self.type_carte.pk,
                 "campagne": campagne.pk,
                 "origine": "AGENT",
@@ -393,6 +513,12 @@ class DemandesCartesApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(response.data["statut"], DemandeCarte.Statut.SOUMISE)
         self.assertEqual(response.data["agent_responsable"], agent.pk)
+        self.assertEqual(
+            self.client.get(
+                reverse("demande-carte-detail", args=[response.data["id"]])
+            ).status_code,
+            status.HTTP_200_OK,
+        )
 
         demande = DemandeCarte.objects.get(pk=response.data["id"])
         demande.statut = DemandeCarte.Statut.A_CORRIGER
@@ -419,6 +545,76 @@ class DemandesCartesApiTests(APITestCase):
             correction_response.data["statut"],
             DemandeCarte.Statut.EN_ATTENTE_CONTROLE,
         )
+
+    def test_agent_ne_peut_pas_soumettre_une_personne_hors_campagne(self):
+        modele = get_user_model()
+        agent = modele.objects.create_user(
+            email="agent.perimetre@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=modele.Role.AGENT,
+        )
+        campagne = Campagne.objects.create(
+            nom="Campagne protégée",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.ACTIVE,
+        )
+        AffectationCampagne.objects.create(campagne=campagne, agent=agent)
+        self.client.force_authenticate(agent)
+
+        reponse = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": self.personne.pk,
+                "type_carte": self.type_carte.pk,
+                "campagne": campagne.pk,
+                "origine": "AGENT",
+                "motif": "PREMIERE_DELIVRANCE",
+                "informations_specifiques": {},
+            },
+            format="json",
+        )
+
+        self.assertEqual(reponse.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("personne", reponse.data)
+
+    def test_confirmation_personne_est_nullable_et_retournee(self):
+        reponse = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": self.personne.pk,
+                "type_carte": self.type_carte.pk,
+                "origine": "ADMINISTRATEUR",
+                "motif": "PREMIERE_DELIVRANCE",
+                "confirmation_personne": False,
+            },
+            format="json",
+        )
+
+        self.assertEqual(reponse.status_code, status.HTTP_201_CREATED, reponse.data)
+        self.assertIs(reponse.data["confirmation_personne"], False)
+        detail = self.client.get(
+            reverse("demande-carte-detail", args=[reponse.data["id"]])
+        )
+        self.assertEqual(detail.data["confirmation_personne"], False)
+
+        absent = self.client.post(
+            reverse("demande-carte-list"),
+            {
+                "personne": Personne.objects.create(
+                    nom="Sans",
+                    prenoms="Réponse",
+                ).pk,
+                "type_carte": self.type_carte.pk,
+                "origine": "ADMINISTRATEUR",
+                "motif": "PREMIERE_DELIVRANCE",
+                "confirmation_personne": None,
+            },
+            format="json",
+        )
+        self.assertEqual(absent.status_code, status.HTTP_201_CREATED, absent.data)
+        self.assertIsNone(absent.data["confirmation_personne"])
 
     def test_structure_descendante_autorisee_par_le_departement_de_campagne(self):
         ChampCarte.objects.create(

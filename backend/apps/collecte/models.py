@@ -30,6 +30,7 @@ class OperationSynchronisation(models.Model):
     )
     type_operation = models.CharField(max_length=20, choices=TypeOperation.choices)
     donnees = models.JSONField()
+    empreinte_photographie = models.CharField(max_length=64, blank=True)
     statut = models.CharField(
         max_length=20,
         choices=Statut.choices,

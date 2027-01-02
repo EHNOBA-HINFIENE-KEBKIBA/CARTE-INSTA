@@ -20,6 +20,8 @@ class Notification(models.Model):
 
 
 def creer_notification(utilisateur, titre, message, lien=""):
+    if utilisateur is None:
+        return None
     return Notification.objects.create(
         utilisateur=utilisateur,
         titre=titre,

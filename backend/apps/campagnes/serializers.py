@@ -1,7 +1,10 @@
 from rest_framework import serializers
 
+from apps.accounts.models import User
 from .models import AffectationCampagne, Campagne, ElementCampagneAutorise
+from .services import structures_autorisees_pour_campagne
 from apps.types_cartes.serializers import ChampCarteSerializer
+from apps.structures.serializers import StructureSerializer
 
 
 def snapshot_formulaire(type_carte):
@@ -83,6 +86,8 @@ class CampagneSerializer(serializers.ModelSerializer):
         read_only=True,
     )
     elements_structure_autorises = serializers.SerializerMethodField()
+    formulaire_snapshot = serializers.JSONField(read_only=True)
+    structures_autorisees = serializers.SerializerMethodField()
 
     class Meta:
         model = Campagne
@@ -100,8 +105,10 @@ class CampagneSerializer(serializers.ModelSerializer):
             "collecte_publique_active",
             "jeton_public",
             "formulaire_version",
+            "formulaire_snapshot",
             "affectations",
             "elements_structure_autorises",
+            "structures_autorisees",
             "cree_le",
             "modifie_le",
         )
@@ -118,6 +125,10 @@ class CampagneSerializer(serializers.ModelSerializer):
         return list(
             instance.elements_structure_autorises.values_list("structure_id", flat=True)
         )
+
+    def get_structures_autorisees(self, instance):
+        structures = structures_autorisees_pour_campagne(instance)
+        return StructureSerializer(structures, many=True).data
 
     def validate(self, valeurs):
         date_debut = valeurs.get(
@@ -139,6 +150,14 @@ class CampagneSerializer(serializers.ModelSerializer):
                 Campagne.Statut.ACTIVE,
                 Campagne.Statut.SUSPENDUE,
             }
+            if (
+                self.instance.formulaire_snapshot
+                and "type_carte" in valeurs
+                and valeurs["type_carte"] != self.instance.type_carte
+            ):
+                raise serializers.ValidationError({
+                    "type_carte": "Le type de carte ne peut pas changer après la création du snapshot.",
+                })
             if self.instance.statut in locked_statuses:
                 if "type_carte" in valeurs and valeurs["type_carte"] != self.instance.type_carte:
                     raise serializers.ValidationError({
@@ -162,10 +181,25 @@ class CampagneSerializer(serializers.ModelSerializer):
         if (
             instance.statut == Campagne.Statut.ACTIVE
             and status_initial != Campagne.Statut.ACTIVE
-            and instance.formulaire_snapshot.get("version")
-            != instance.type_carte.configuration_version
+            and not instance.formulaire_snapshot
         ):
             instance.formulaire_snapshot = snapshot_formulaire(instance.type_carte)
             instance.formulaire_version = instance.type_carte.configuration_version
         instance.save()
         return instance
+
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        request = self.context.get("request")
+        if request and request.user.role == User.Role.AGENT:
+            representation["affectations"] = [
+                {
+                    "id": affectation["id"],
+                    "campagne": affectation["campagne"],
+                    "agent": affectation["agent"],
+                    "cree_le": affectation["cree_le"],
+                }
+                for affectation in representation["affectations"]
+                if affectation["agent"] == request.user.pk
+            ]
+        return representation

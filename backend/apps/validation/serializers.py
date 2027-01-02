@@ -50,13 +50,14 @@ class EnregistrementValidationSerializer(serializers.ModelSerializer):
             demande.statut = DemandeCarte.Statut.A_CORRIGER
         else:
             demande.statut = DemandeCarte.Statut.REFUSEE
-            demande.motif_refus = validated_data["commentaire"]
+            demande.motif_refus = validated_data.get("commentaire", "")
         demande.save(update_fields=("statut", "motif_refus", "modifie_le"))
-        creer_notification(
-            demande.agent_responsable,
-            f"Mise à jour de la demande {demande.reference}",
-            f"Le contrôle de votre demande a abouti à la décision : {enregistrement.get_decision_display()}.",
-        )
+        if demande.agent_responsable:
+            creer_notification(
+                demande.agent_responsable,
+                f"Mise à jour de la demande {demande.reference}",
+                f"Le contrôle de votre demande a abouti à la décision : {enregistrement.get_decision_display()}.",
+            )
         return enregistrement
 
 
@@ -127,11 +128,12 @@ class ValidationFinaleSerializer(serializers.ModelSerializer):
             demande.statut = DemandeCarte.Statut.A_CORRIGER
         else:
             demande.statut = DemandeCarte.Statut.REFUSEE
-            demande.motif_refus = validated_data["commentaire"]
+            demande.motif_refus = validated_data.get("commentaire", "")
         demande.save(update_fields=("statut", "motif_refus", "modifie_le"))
-        creer_notification(
-            demande.agent_responsable,
-            f"Décision pour la demande {demande.reference}",
-            f"La décision finale est : {validation.get_decision_display()}.",
-        )
+        if demande.agent_responsable:
+            creer_notification(
+                demande.agent_responsable,
+                f"Décision pour la demande {demande.reference}",
+                f"La décision finale est : {validation.get_decision_display()}.",
+            )
         return validation

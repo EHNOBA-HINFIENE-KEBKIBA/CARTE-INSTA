@@ -1,7 +1,15 @@
+from django.db import transaction
 from django.db.models import Q
 from rest_framework import serializers
 
-from .models import HistoriquePersonne, IdentifiantPersonne, Personne
+from apps.accounts.models import User
+from .access import campagne_affectee_pour_requete, personnes_accessibles_par_agent
+from .models import (
+    HistoriquePersonne,
+    IdentifiantPersonne,
+    Personne,
+    PersonneCampagne,
+)
 
 
 class IdentifiantPersonneSerializer(serializers.ModelSerializer):
@@ -74,20 +82,53 @@ class PersonneSerializer(serializers.ModelSerializer):
             telephone=instance.telephone,
         ) if instance.telephone else requete
 
-        return Personne.objects.filter(requete).exclude(pk=instance.pk).distinct()
+        doublons = Personne.objects.filter(requete).exclude(pk=instance.pk).distinct()
+        request = self.context.get("request")
+        if request and request.user.role == User.Role.AGENT:
+            campagne = (
+                self.context.get("campagne")
+                or campagne_affectee_pour_requete(request)
+            )
+            if campagne is None:
+                return doublons.none()
+            doublons = doublons.filter(
+                pk__in=personnes_accessibles_par_agent(
+                    request.user,
+                    campagne,
+                ).values("pk")
+            )
+        return doublons
 
     def create(self, validated_data):
         identifiants = validated_data.pop("identifiants", [])
-        instance = Personne.objects.create(**validated_data)
-        for identifiant in identifiants:
-            IdentifiantPersonne.objects.create(personne=instance, **identifiant)
+        request = self.context["request"]
+        utilisateur = request.user
+        campagne = self.context.get("campagne")
+        if utilisateur.role == User.Role.AGENT and campagne is None:
+            campagne = campagne_affectee_pour_requete(request)
 
-        HistoriquePersonne.objects.create(
-            personne=instance,
-            utilisateur=self.context["request"].user,
-            action="CREATION",
-            nouvelles_valeurs=PersonneSerializer(instance, context=self.context).data,
-        )
+        with transaction.atomic():
+            instance = Personne.objects.create(**validated_data)
+            for identifiant in identifiants:
+                IdentifiantPersonne.objects.create(personne=instance, **identifiant)
+
+            if campagne is not None:
+                PersonneCampagne.objects.create(
+                    personne=instance,
+                    campagne=campagne,
+                    nature=PersonneCampagne.Nature.ORIGINE,
+                    associe_par=utilisateur,
+                )
+
+            HistoriquePersonne.objects.create(
+                personne=instance,
+                utilisateur=utilisateur,
+                action="CREATION",
+                nouvelles_valeurs=PersonneSerializer(
+                    instance,
+                    context=self.context,
+                ).data,
+            )
         return instance
 
     def update(self, instance, validated_data):

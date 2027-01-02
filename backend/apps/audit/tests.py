@@ -4,6 +4,8 @@ from rest_framework import status
 from rest_framework_simplejwt.tokens import AccessToken
 from rest_framework.test import APITestCase
 
+from apps.campagnes.models import AffectationCampagne, Campagne
+from apps.types_cartes.models import TypeCarte
 from .models import JournalActivite
 
 
@@ -13,11 +15,23 @@ class JournalApiTests(APITestCase):
             email="audit.agent@example.com",
             password="MotDePasseTresSolide!2026",
         )
+        type_carte = TypeCarte.objects.create(
+            nom="Carte audit",
+            code="CARTE_AUDIT",
+        )
+        campagne = Campagne.objects.create(
+            nom="Campagne audit",
+            type_carte=type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.ACTIVE,
+        )
+        AffectationCampagne.objects.create(campagne=campagne, agent=utilisateur)
         jeton = AccessToken.for_user(utilisateur)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {jeton}")
 
         reponse = self.client.post(
-            reverse("personne-list"),
+            f"{reverse('personne-list')}?campagne={campagne.pk}",
             {"nom": "Ali", "prenoms": "Mina"},
             format="json",
         )

@@ -4,6 +4,8 @@ from rest_framework.response import Response
 from rest_framework.decorators import action
 
 from apps.accounts.models import User
+from apps.campagnes.models import Campagne
+from apps.campagnes.services import structures_autorisees_pour_campagne
 from .models import (
     Appartenance,
     ConfigurationStructureType,
@@ -24,6 +26,14 @@ class IsAdminOrReadOnly(BasePermission):
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
+        if (
+            request.user.role == User.Role.AGENT
+            and (
+                not request.user.is_active
+                or request.user.account_status != User.AccountStatus.ACTIVE
+            )
+        ):
+            return False
         if request.method in SAFE_METHODS:
             return True
         return request.user.role in (User.Role.SUPER_ADMIN, User.Role.ADMIN)
@@ -36,6 +46,19 @@ class StructureViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        if self.request.user.role == User.Role.AGENT:
+            campagnes = Campagne.objects.filter(
+                affectations__agent=self.request.user,
+            ).select_related("type_carte")
+            structures_autorisees = set()
+            for campagne in campagnes:
+                structures_autorisees.update(
+                    structures_autorisees_pour_campagne(campagne).values_list(
+                        "pk",
+                        flat=True,
+                    )
+                )
+            queryset = queryset.filter(pk__in=structures_autorisees)
         recherche = self.request.query_params.get("recherche", "").strip()
         if recherche:
             queryset = queryset.filter(

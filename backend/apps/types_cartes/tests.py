@@ -3,6 +3,7 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.campagnes.models import AffectationCampagne, Campagne
 from .models import TypeCarte
 
 
@@ -12,6 +13,7 @@ class TypesCartesApiTests(APITestCase):
         self.utilisateur = utilisateur_modele.objects.create_user(
             email="agent.types-cartes@example.com",
             password="MotDePasseTresSolide!2026",
+            role=utilisateur_modele.Role.ADMIN,
         )
         self.client.force_authenticate(self.utilisateur)
 
@@ -162,4 +164,49 @@ class TypesCartesApiTests(APITestCase):
         self.assertEqual(
             [field["type_structure"] for field in response.data["champs"]],
             ["DEPARTEMENT", "FILIERE"],
+        )
+
+    def test_agent_ne_modifie_pas_les_types_et_ne_voit_que_ses_campagnes(self):
+        type_carte = TypeCarte.objects.create(
+            nom="Carte autorisée",
+            code="CARTE_AUTORISEE_AGENT",
+        )
+        autre_type = TypeCarte.objects.create(
+            nom="Carte interdite",
+            code="CARTE_INTERDITE_AGENT",
+        )
+        utilisateur_modele = get_user_model()
+        agent = utilisateur_modele.objects.create_user(
+            email="agent.types-limites@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=utilisateur_modele.Role.AGENT,
+        )
+        campagne = Campagne.objects.create(
+            nom="Campagne type de carte",
+            type_carte=type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+        )
+        AffectationCampagne.objects.create(campagne=campagne, agent=agent)
+        self.client.force_authenticate(agent)
+
+        response = self.client.get(reverse("type-carte-list"))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            {item["id"] for item in response.data["results"]},
+            {type_carte.pk},
+        )
+        self.assertEqual(
+            self.client.patch(
+                reverse("type-carte-detail", args=[type_carte.pk]),
+                {"nom": "Modification interdite"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("type-carte-detail", args=[autre_type.pk])
+            ).status_code,
+            status.HTTP_404_NOT_FOUND,
         )

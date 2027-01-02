@@ -4,17 +4,30 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from apps.accounts.models import User
+from .access import campagne_affectee_pour_requete, personnes_accessibles_par_agent
 from .models import HistoriquePersonne, Personne
+from .permissions import PersonnePermission
 from .serializers import PersonneSerializer
 
 
 class PersonneViewSet(viewsets.ModelViewSet):
     queryset = Personne.objects.all()
     serializer_class = PersonneSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, PersonnePermission)
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        if self.request.user.role == User.Role.AGENT:
+            campagne = campagne_affectee_pour_requete(self.request)
+            if campagne is None:
+                return queryset.none()
+            queryset = queryset.filter(
+                pk__in=personnes_accessibles_par_agent(
+                    self.request.user,
+                    campagne,
+                ).values("pk")
+            )
         recherche = self.request.query_params.get("recherche", "").strip()
         if recherche:
             identifiants = Q(identifiants__valeur__icontains=recherche)

@@ -1,11 +1,13 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from types import SimpleNamespace
 
 from django.db.models import Q
 from rest_framework import serializers
 
 from apps.accounts.models import User
-from apps.structures.utils import structure_et_descendants
+from apps.campagnes.services import structures_autorisees_pour_campagne
+from apps.personnes.access import personnes_accessibles_par_agent
 from apps.types_cartes.models import ChampCarte
 from .models import DemandeCarte, DocumentDemande
 
@@ -19,6 +21,14 @@ class DocumentDemandeSerializer(serializers.ModelSerializer):
     def validate(self, valeurs):
         fichier = valeurs.get("fichier")
         demande = valeurs.get("demande", getattr(self.instance, "demande", None))
+        if (
+            self.instance
+            and "demande" in valeurs
+            and valeurs["demande"].pk != self.instance.demande_id
+        ):
+            raise serializers.ValidationError({
+                "demande": "Un document ne peut pas être déplacé vers un autre dossier.",
+            })
         champ_code = valeurs.get("champ_code", "").strip()
         extensions = {".pdf", ".jpg", ".jpeg", ".png"}
         extension = fichier.name.lower().rsplit(".", 1)[-1] if fichier and "." in fichier.name else ""
@@ -75,6 +85,7 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
             "agent_responsable",
             "source_collecte",
             "informations_specifiques",
+            "confirmation_personne",
             "statut",
             "motif_refus",
             "date_demande",
@@ -118,20 +129,26 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
             "motif",
             getattr(self.instance, "motif", None),
         )
-        if (
-            campagne
-            and personne
-            and motif == DemandeCarte.Motif.PREMIERE_DELIVRANCE
-            and not getattr(self, "instance", None)
-        ):
-            if DemandeCarte.objects.filter(
-                campagne=campagne,
-                personne=personne,
-                motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
-            ).exclude(statut__in=(DemandeCarte.Statut.ANNULEE, DemandeCarte.Statut.REFUSEE)).exists():
-                raise serializers.ValidationError({
-                    "non_field_errors": "Un dossier ordinaire existe déjà pour cette personne dans cette campagne.",
-                })
+        snapshot = campagne.formulaire_snapshot if campagne else {}
+        snapshot_type = {}
+        if snapshot:
+            if not isinstance(snapshot, dict):
+                raise serializers.ValidationError(
+                    {"campagne": "Le snapshot de la campagne est invalide."},
+                    code="campaign_snapshot_type_mismatch",
+                )
+            snapshot_type = snapshot.get("type_carte")
+            snapshot_champs = snapshot.get("champs")
+            if (
+                not isinstance(snapshot_type, dict)
+                or snapshot_type.get("id") != campagne.type_carte_id
+                or snapshot_type.get("id") != getattr(type_carte, "pk", None)
+                or not isinstance(snapshot_champs, list)
+            ):
+                raise serializers.ValidationError(
+                    {"type_carte": "Le formulaire figé de la campagne est invalide ou incompatible."},
+                    code="campaign_snapshot_type_mismatch",
+                )
         utilisateur = self.context["request"].user
         if utilisateur.is_authenticated and utilisateur.role == User.Role.AGENT:
             if self.instance:
@@ -148,6 +165,13 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     "campagne": "Vous n’êtes pas affecté à cette campagne.",
                 })
+            if personne and not personnes_accessibles_par_agent(
+                utilisateur,
+                campagne,
+            ).filter(pk=personne.pk).exists():
+                raise serializers.ValidationError({
+                    "personne": "Cette personne n'est pas accessible dans cette campagne.",
+                })
             if self.instance and self.instance.statut != DemandeCarte.Statut.A_CORRIGER:
                 raise serializers.ValidationError({
                     "statut": "Seuls vos dossiers à corriger peuvent être renvoyés.",
@@ -160,6 +184,26 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     "statut": "Un agent ne peut pas valider ni refuser un dossier.",
                 })
+        if (
+            campagne
+            and personne
+            and motif == DemandeCarte.Motif.PREMIERE_DELIVRANCE
+            and not getattr(self, "instance", None)
+        ):
+            if DemandeCarte.objects.filter(
+                campagne=campagne,
+                personne=personne,
+                motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            ).exclude(statut__in=(DemandeCarte.Statut.ANNULEE, DemandeCarte.Statut.REFUSEE)).exists():
+                raise serializers.ValidationError(
+                    {
+                        "non_field_errors": (
+                            "Un dossier ordinaire existe déjà pour cette personne "
+                            "dans cette campagne."
+                        ),
+                    },
+                    code="duplicate_request",
+                )
         informations = valeurs.get(
             "informations_specifiques",
             getattr(self.instance, "informations_specifiques", {}),
@@ -168,10 +212,27 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 "informations_specifiques": "Les informations spécifiques doivent être un objet.",
             })
-        champs = {
-            champ.code: champ
-            for champ in type_carte.champs.filter(actif=True)
-        } if type_carte else {}
+        snapshot_champs = snapshot.get("champs") if isinstance(snapshot, dict) else None
+        if snapshot and isinstance(snapshot_champs, list):
+            champs = {
+                champ["code"]: SimpleNamespace(**champ)
+                for champ in snapshot_champs
+                if isinstance(champ, dict) and champ.get("code")
+            }
+        else:
+            champs = {
+                champ.code: champ
+                for champ in type_carte.champs.filter(actif=True)
+            } if type_carte else {}
+
+        structures_autorisees = None
+        if campagne:
+            structures_autorisees = set(
+                structures_autorisees_pour_campagne(campagne).values_list(
+                    "pk",
+                    flat=True,
+                )
+            )
         erreurs = {}
 
         for code in informations.keys() - champs.keys():
@@ -258,13 +319,22 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
                 else:
                     from apps.structures.models import Structure
 
-                    structure = Structure.objects.filter(
-                        pk=identifiant,
-                        active=True,
-                    ).filter(
+                    structures = Structure.objects.filter(active=True).filter(
                         Q(type_carte__isnull=True) | Q(type_carte=type_carte)
-                    ).first()
+                    )
+                    if structures_autorisees is not None:
+                        structures = structures.filter(pk__in=structures_autorisees)
+                    structure = structures.filter(pk=identifiant).first()
                     if not structure:
+                        if structures_autorisees is not None:
+                            raise serializers.ValidationError(
+                                {
+                                    "informations_specifiques": {
+                                        code: "Cette structure n'est pas autorisée pour la campagne."
+                                    },
+                                },
+                                code="unauthorized_structure",
+                            )
                         erreurs[code] = "Sélectionnez une structure active configurée pour ce type de carte."
                     elif (
                         champ.type_structure
@@ -277,27 +347,26 @@ class DemandeCarteSerializer(serializers.ModelSerializer):
                 "informations_specifiques": erreurs,
             })
 
-        if campagne:
-            autorises = set(
-                campagne.elements_structure_autorises.values_list("structure_id", flat=True)
-            )
-            if autorises:
-                for identifiant in tuple(autorises):
-                    autorises.update(structure_et_descendants(identifiant))
-                for code, champ in champs.items():
-                    if champ.type_champ == ChampCarte.TypeChamp.STRUCTURE:
-                        valeur = informations.get(code)
-                        if valeur not in (None, ""):
-                            try:
-                                identifiant = int(valeur)
-                            except (TypeError, ValueError):
-                                continue
-                            if identifiant not in autorises:
-                                raise serializers.ValidationError({
-                                    "informations_specifiques": {
-                                        code: "Cette structure n'est pas autorisée pour la campagne.",
-                                    },
-                                })
+        photo_obligatoire = any(
+            champ.type_champ == ChampCarte.TypeChamp.PHOTO and champ.obligatoire
+            for champ in champs.values()
+        ) or (
+            snapshot_type.get("photographie_obligatoire", False)
+            if snapshot
+            else bool(type_carte and type_carte.photographie_obligatoire)
+        )
+        if photo_obligatoire:
+            photo = getattr(personne, "photographie", None)
+            if not photo or not photo.name or not photo.storage.exists(photo.name):
+                raise serializers.ValidationError(
+                    {
+                        "personne": (
+                            "La photographie obligatoire doit être synchronisée "
+                            "avant l'envoi de la demande."
+                        ),
+                    },
+                    code="required_photo_missing",
+                )
 
         statut = valeurs.get("statut", getattr(self.instance, "statut", None))
         motif_refus = valeurs.get(

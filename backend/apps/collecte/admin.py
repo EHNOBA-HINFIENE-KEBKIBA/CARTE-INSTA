@@ -22,6 +22,7 @@ class OperationSynchronisationAdmin(admin.ModelAdmin):
         "donnees",
         "statut",
         "resultat_serveur",
+        "empreinte_photographie",
         "erreur",
         "recue_le",
         "traitee_le",

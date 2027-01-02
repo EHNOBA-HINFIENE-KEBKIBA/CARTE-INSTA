@@ -85,3 +85,58 @@ class ValidationApiTests(APITestCase):
         self.assertTrue(
             Notification.objects.filter(utilisateur=self.agent).exists()
         )
+
+    def test_controle_accepte_sans_agent_responsable(self):
+        demande_publique = DemandeCarte.objects.create(
+            personne=self.personne,
+            type_carte=self.type_carte,
+            origine=DemandeCarte.Origine.CAMPAGNE,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            source_collecte=DemandeCarte.SourceCollecte.WEB_PUBLIC,
+            agent_responsable=None,
+            statut=DemandeCarte.Statut.EN_ATTENTE_CONTROLE,
+        )
+        self.client.force_authenticate(self.controleur)
+        reponse = self.client.post(
+            reverse("controle-list"),
+            {
+                "demande": demande_publique.pk,
+                "decision": "ACCEPTEE",
+                "commentaire": "",
+            },
+            format="json",
+        )
+        self.assertEqual(reponse.status_code, status.HTTP_201_CREATED)
+        demande_publique.refresh_from_db()
+        self.assertEqual(demande_publique.statut, DemandeCarte.Statut.CONTROLEE)
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_validation_finale_sans_agent_responsable(self):
+        responsable = get_user_model().objects.create_user(
+            email="responsable.public@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=get_user_model().Role.RESPONSABLE_VALIDATION,
+        )
+        demande_publique = DemandeCarte.objects.create(
+            personne=self.personne,
+            type_carte=self.type_carte,
+            origine=DemandeCarte.Origine.CAMPAGNE,
+            motif=DemandeCarte.Motif.PREMIERE_DELIVRANCE,
+            source_collecte=DemandeCarte.SourceCollecte.WEB_PUBLIC,
+            agent_responsable=None,
+            statut=DemandeCarte.Statut.CONTROLEE,
+        )
+        self.client.force_authenticate(responsable)
+        reponse = self.client.post(
+            reverse("validation-finale-list"),
+            {
+                "demande": demande_publique.pk,
+                "decision": "VALIDEE",
+                "commentaire": "",
+            },
+            format="json",
+        )
+        self.assertEqual(reponse.status_code, status.HTTP_201_CREATED)
+        demande_publique.refresh_from_db()
+        self.assertEqual(demande_publique.statut, DemandeCarte.Statut.VALIDEE)
+        self.assertEqual(Notification.objects.count(), 0)

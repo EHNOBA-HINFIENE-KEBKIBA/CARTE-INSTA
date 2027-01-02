@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -23,6 +23,7 @@ from apps.types_cartes.serializers import ChampCarteSerializer
 
 from .models import Campagne
 from .public_serializers import PublicSubmissionSerializer
+from .services import structures_autorisees_pour_campagne
 
 
 class DuplicatePublicSubmission(APIException):
@@ -49,32 +50,6 @@ class FormulairePublicCampagneView(APIView):
     permission_classes = (AllowAny,)
     parser_classes = (JSONParser, FormParser, MultiPartParser)
 
-    @staticmethod
-    def _structures_pour_campagne(campagne):
-        queryset = Structure.objects.filter(active=True).filter(
-            models.Q(type_carte=campagne.type_carte)
-            | models.Q(type_carte__isnull=True)
-        )
-        autorises = list(
-            campagne.elements_structure_autorises.values_list("structure_id", flat=True)
-        )
-        if not autorises:
-            return queryset
-
-        all_structures = list(queryset.values("id", "structure_parente"))
-        autorises = set(autorises)
-        changed = True
-        while changed:
-            changed = False
-            for structure in all_structures:
-                if (
-                    structure["structure_parente"] in autorises
-                    and structure["id"] not in autorises
-                ):
-                    autorises.add(structure["id"])
-                    changed = True
-        return queryset.filter(pk__in=autorises)
-
     def get(self, request, jeton):
         campagne = campagne_publique(jeton)
         snapshot = campagne.formulaire_snapshot
@@ -89,7 +64,7 @@ class FormulairePublicCampagneView(APIView):
             campagne.type_carte.champs.filter(actif=True),
             many=True,
         ).data
-        structures = self._structures_pour_campagne(campagne).values(
+        structures = structures_autorisees_pour_campagne(campagne).values(
             "id", "nom", "code", "type_structure", "structure_parente"
         )
         return Response({
@@ -137,7 +112,7 @@ class FormulairePublicCampagneView(APIView):
 
         errors = {}
         available_structure_types = dict(
-            FormulairePublicCampagneView._structures_pour_campagne(campagne)
+            structures_autorisees_pour_campagne(campagne)
             .values_list("pk", "type_structure")
         )
         for field in snapshot_fields:

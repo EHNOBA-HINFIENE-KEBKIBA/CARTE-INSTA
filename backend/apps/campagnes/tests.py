@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
@@ -7,10 +8,12 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.structures.models import Appartenance, Structure
+from apps.types_cartes.admin import ChampCarteInline, TypeCarteAdmin
 from apps.types_cartes.models import ChampCarte, TypeCarte
+from .admin import CampagneAdmin
 from apps.demandes.models import DemandeCarte, SoumissionPublique
 from apps.personnes.models import IdentifiantPersonne, Personne
-from .models import Campagne, ElementCampagneAutorise
+from .models import AffectationCampagne, Campagne, ElementCampagneAutorise
 
 
 class CampagnesApiTests(APITestCase):
@@ -64,6 +67,50 @@ class CampagnesApiTests(APITestCase):
         )
         self.assertEqual(reponse.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_type_carte_ne_peut_pas_changer_apres_creation_du_snapshot(self):
+        campagne = Campagne.objects.create(
+            nom="Campagne snapshot",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            formulaire_snapshot={
+                "type_carte": {"id": self.type_carte.pk},
+                "champs": [],
+            },
+        )
+        autre_type = TypeCarte.objects.create(
+            nom="Autre type après snapshot",
+            code="CARTE_AUTRE_SNAPSHOT",
+        )
+
+        response = self.client.patch(
+            reverse("campagne-detail", args=[campagne.pk]),
+            {"type_carte": autre_type.pk},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        campagne.refresh_from_db()
+        self.assertEqual(campagne.type_carte_id, self.type_carte.pk)
+
+    def test_admin_verrouille_le_formulaire_du_type_utilise_activement(self):
+        Campagne.objects.create(
+            nom="Type de carte en collecte",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.ACTIVE,
+        )
+        type_admin = TypeCarteAdmin(TypeCarte, admin.site)
+        readonly = type_admin.get_readonly_fields(None, self.type_carte)
+        inline = ChampCarteInline(TypeCarte, admin.site)
+
+        self.assertIn("photographie_obligatoire", readonly)
+        self.assertIn("documents_obligatoires", readonly)
+        self.assertFalse(inline.has_add_permission(None, self.type_carte))
+        self.assertFalse(inline.has_change_permission(None, self.type_carte))
+        self.assertFalse(inline.has_delete_permission(None, self.type_carte))
+
     def test_activation_enregistre_snapshot_et_version(self):
         ChampCarte.objects.create(
             type_carte=self.type_carte,
@@ -92,7 +139,165 @@ class CampagnesApiTests(APITestCase):
             "matricule",
         )
 
-    def test_reactivation_publie_la_nouvelle_configuration_du_formulaire(self):
+    def test_admin_active_cree_et_protege_le_snapshot(self):
+        campagne = Campagne(
+            nom="Activation administrateur",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.ACTIVE,
+        )
+        campagne_admin = CampagneAdmin(Campagne, admin.site)
+        campagne_admin.save_model(None, campagne, None, False)
+
+        self.assertTrue(campagne.formulaire_snapshot)
+        self.assertEqual(
+            campagne.formulaire_version,
+            self.type_carte.configuration_version,
+        )
+        readonly = campagne_admin.get_readonly_fields(None, campagne)
+        self.assertIn("formulaire_snapshot", readonly)
+        self.assertIn("formulaire_version", readonly)
+        self.assertIn("type_carte", readonly)
+
+    def test_agent_affecte_recupere_le_snapshot_fige_et_ses_structures(self):
+        ChampCarte.objects.create(
+            type_carte=self.type_carte,
+            libelle="Matricule",
+            code="matricule",
+            type_champ=ChampCarte.TypeChamp.MATRICULE,
+            obligatoire=True,
+        )
+        structure_autorisee = Structure.objects.create(
+            nom="Faculté autorisée",
+            code="FAC_AUTORISEE_SNAPSHOT",
+            type_structure=Structure.Type.FACULTE,
+            type_carte=self.type_carte,
+        )
+        structure_descendante = Structure.objects.create(
+            nom="Département autorisé",
+            code="DEP_AUTORISE_SNAPSHOT",
+            type_structure=Structure.Type.DEPARTEMENT,
+            structure_parente=structure_autorisee,
+            type_carte=self.type_carte,
+        )
+        structure_interdite = Structure.objects.create(
+            nom="Faculté interdite",
+            code="FAC_INTERDITE_SNAPSHOT",
+            type_structure=Structure.Type.FACULTE,
+            type_carte=self.type_carte,
+        )
+        campagne = Campagne.objects.create(
+            nom="Snapshot mobile",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.PLANIFIEE,
+        )
+        ElementCampagneAutorise.objects.create(
+            campagne=campagne,
+            structure=structure_autorisee,
+        )
+        response = self.client.patch(
+            reverse("campagne-detail", args=[campagne.pk]),
+            {"statut": Campagne.Statut.ACTIVE},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        campagne.refresh_from_db()
+
+        agent = get_user_model().objects.create_user(
+            email="agent.snapshot@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=get_user_model().Role.AGENT,
+        )
+        AffectationCampagne.objects.create(campagne=campagne, agent=agent)
+        autre_agent = get_user_model().objects.create_user(
+            email="agent.snapshot.autre@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=get_user_model().Role.AGENT,
+        )
+        AffectationCampagne.objects.create(campagne=campagne, agent=autre_agent)
+        self.client.force_authenticate(agent)
+
+        response = self.client.get(
+            reverse("campagne-detail", args=[campagne.pk])
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["type_carte"], self.type_carte.pk)
+        self.assertEqual(
+            response.data["formulaire_version"],
+            campagne.formulaire_version,
+        )
+        self.assertIn("formulaire_snapshot", response.data)
+        self.assertEqual(
+            response.data["formulaire_snapshot"],
+            campagne.formulaire_snapshot,
+        )
+        self.assertEqual(
+            response.data["formulaire_snapshot"]["champs"][0]["code"],
+            "matricule",
+        )
+        self.assertTrue(
+            response.data["formulaire_snapshot"]["champs"][0]["obligatoire"]
+        )
+        self.assertEqual(
+            response.data["formulaire_snapshot"]["type_carte"]["id"],
+            self.type_carte.pk,
+        )
+        self.assertEqual(
+            {structure["id"] for structure in response.data["structures_autorisees"]},
+            {structure_autorisee.pk, structure_descendante.pk},
+        )
+        self.assertNotIn(
+            structure_interdite.pk,
+            {structure["id"] for structure in response.data["structures_autorisees"]},
+        )
+        self.assertEqual(len(response.data["affectations"]), 1)
+        self.assertEqual(response.data["affectations"][0]["agent"], agent.pk)
+        self.assertNotIn("agent_email", response.data["affectations"][0])
+        self.assertNotIn("agent_nom", response.data["affectations"][0])
+
+    def test_detail_ne_genere_pas_de_snapshot_absent(self):
+        campagne = Campagne.objects.create(
+            nom="Campagne sans snapshot",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.ACTIVE,
+            formulaire_snapshot={},
+        )
+
+        response = self.client.get(
+            reverse("campagne-detail", args=[campagne.pk])
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("formulaire_snapshot", response.data)
+        self.assertEqual(response.data["formulaire_snapshot"], {})
+        campagne.refresh_from_db()
+        self.assertEqual(campagne.formulaire_snapshot, {})
+
+    def test_agent_non_affecte_ne_peut_pas_lire_le_snapshot(self):
+        campagne = Campagne.objects.create(
+            nom="Snapshot privé",
+            type_carte=self.type_carte,
+            date_debut="2026-01-01",
+            date_fin="2026-12-31",
+            statut=Campagne.Statut.ACTIVE,
+        )
+        agent = get_user_model().objects.create_user(
+            email="agent.non-affecte@example.com",
+            password="MotDePasseTresSolide!2026",
+            role=get_user_model().Role.AGENT,
+        )
+        self.client.force_authenticate(agent)
+        response = self.client.get(
+            reverse("campagne-detail", args=[campagne.pk])
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_reactivation_cree_un_snapshot_pour_une_ancienne_campagne_vide(self):
         campagne = Campagne.objects.create(
             nom="Campagne à republier",
             type_carte=self.type_carte,
@@ -128,6 +333,45 @@ class CampagnesApiTests(APITestCase):
             "DEPARTEMENT",
         )
 
+    def test_reactivation_ne_remplace_pas_un_snapshot_existant(self):
+        response = self.client.post(
+            reverse("campagne-list"),
+            {
+                "nom": "Snapshot immuable",
+                "type_carte": self.type_carte.pk,
+                "date_debut": "2026-01-01",
+                "date_fin": "2026-12-31",
+                "statut": Campagne.Statut.ACTIVE,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        campagne = Campagne.objects.get(pk=response.data["id"])
+        snapshot_initial = campagne.formulaire_snapshot
+        version_initiale = campagne.formulaire_version
+
+        campagne.statut = Campagne.Statut.CLOTUREE
+        campagne.save(update_fields=["statut"])
+        ChampCarte.objects.create(
+            type_carte=self.type_carte,
+            libelle="Nouveau champ",
+            code="nouveau_champ",
+            type_champ=ChampCarte.TypeChamp.TEXTE,
+        )
+        self.type_carte.configuration_version += 1
+        self.type_carte.save(update_fields=["configuration_version"])
+
+        response = self.client.patch(
+            reverse("campagne-detail", args=[campagne.pk]),
+            {"statut": Campagne.Statut.ACTIVE},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        campagne.refresh_from_db()
+        self.assertEqual(campagne.formulaire_snapshot, snapshot_initial)
+        self.assertEqual(campagne.formulaire_version, version_initiale)
+
     def test_refuser_dates_incorrectes(self):
         reponse = self.client.post(
             reverse("campagne-list"),
@@ -161,6 +405,7 @@ class CampagnesApiTests(APITestCase):
 
         self.assertEqual(reponse.status_code, status.HTTP_200_OK)
         self.assertEqual(reponse.data["count"], 1)
+        self.assertIn("formulaire_snapshot", reponse.data["results"][0])
 
     def test_affecter_agent_a_campagne(self):
         campagne = Campagne.objects.create(

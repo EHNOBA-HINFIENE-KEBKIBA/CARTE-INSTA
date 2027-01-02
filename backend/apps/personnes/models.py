@@ -107,3 +107,42 @@ class HistoriquePersonne(models.Model):
     nouvelles_valeurs = models.JSONField(default=dict)
     motif = models.CharField(max_length=500, blank=True)
     cree_le = models.DateTimeField(auto_now_add=True)
+
+
+class PersonneCampagne(models.Model):
+    class Nature(models.TextChoices):
+        ORIGINE = "ORIGINE", "Campagne d'origine"
+        REUTILISATION = "REUTILISATION", "Réutilisation dans la campagne"
+
+    personne = models.ForeignKey(
+        Personne,
+        on_delete=models.PROTECT,
+        related_name="campagnes_associees",
+    )
+    campagne = models.ForeignKey(
+        "campagnes.Campagne",
+        on_delete=models.CASCADE,
+        related_name="associations_personnes",
+    )
+    nature = models.CharField(max_length=20, choices=Nature.choices)
+    associe_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="associations_personnes_campagnes",
+        blank=True,
+        null=True,
+    )
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("personne", "campagne"),
+                name="unicite_personne_campagne",
+            ),
+            models.UniqueConstraint(
+                fields=("personne",),
+                condition=models.Q(nature="ORIGINE"),
+                name="unicite_campagne_origine_personne",
+            ),
+        ]

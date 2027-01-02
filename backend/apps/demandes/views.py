@@ -23,6 +23,14 @@ class DemandeCartePermission(BasePermission):
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
+        if (
+            request.user.role == User.Role.AGENT
+            and (
+                not request.user.is_active
+                or request.user.account_status != User.AccountStatus.ACTIVE
+            )
+        ):
+            return False
 
         if request.method in ("GET", "HEAD", "OPTIONS"):
             return request.user.role in (
@@ -44,11 +52,14 @@ class DemandeCartePermission(BasePermission):
     def has_object_permission(self, request, view, obj):
         if request.user.role in (User.Role.SUPER_ADMIN, User.Role.ADMIN):
             return True
+        demande = getattr(obj, "demande", obj)
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return True
         return (
             request.user.role == User.Role.AGENT
             and request.method == "PATCH"
-            and obj.agent_responsable_id == request.user.pk
-            and obj.statut == DemandeCarte.Statut.A_CORRIGER
+            and demande.agent_responsable_id == request.user.pk
+            and demande.statut == DemandeCarte.Statut.A_CORRIGER
         )
 
 
@@ -323,4 +334,10 @@ class DocumentDemandeViewSet(viewsets.ModelViewSet):
         demande = serializer.validated_data["demande"]
         if not demandes_accessibles_par(self.request.user).filter(pk=demande.pk).exists():
             raise PermissionDenied("Vous ne pouvez pas joindre un fichier à ce dossier.")
+        serializer.save()
+
+    def perform_update(self, serializer):
+        demande = serializer.instance.demande
+        if not demandes_accessibles_par(self.request.user).filter(pk=demande.pk).exists():
+            raise PermissionDenied("Vous ne pouvez pas modifier ce fichier.")
         serializer.save()
