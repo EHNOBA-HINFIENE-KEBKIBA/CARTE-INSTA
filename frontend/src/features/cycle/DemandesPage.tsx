@@ -130,6 +130,18 @@ function RequestModal({
     origine: editingRequest?.origine ?? 'CAMPAGNE',
     motif: editingRequest?.motif ?? 'PREMIERE_DELIVRANCE',
   })
+  function peoplePath(search?: string) {
+    const params = new URLSearchParams()
+    if (form.campagne) params.set('campagne', form.campagne)
+    if (search) params.set('recherche', search)
+    return `/personnes/?${params.toString()}`
+  }
+
+  function personPath(personId: number) {
+    const params = new URLSearchParams()
+    if (form.campagne) params.set('campagne', form.campagne)
+    return `/personnes/${personId}/?${params.toString()}`
+  }
   const [fieldValues, setFieldValues] = useState<Record<string, string>>(() => {
     const type = cardTypes.find(
       (item) =>
@@ -187,12 +199,24 @@ function RequestModal({
     (campaign) => campaign.id === Number(form.campagne),
   )
 
-  const selectedType = cardTypes.find(
-    (type) => type.id === selectedCampaign?.type_carte,
-  )
+  const selectedType = useMemo(() => {
+    const currentType = cardTypes.find(
+      (type) => type.id === selectedCampaign?.type_carte,
+    )
+    const snapshot = selectedCampaign?.formulaire_snapshot
+    if (!currentType || !snapshot) return currentType
+    return {
+      ...currentType,
+      ...snapshot.type_carte,
+      champs: snapshot.champs,
+    }
+  }, [cardTypes, selectedCampaign])
 
   const authorizedStructures = useMemo(() => {
     if (!selectedCampaign) return []
+    if (selectedCampaign.structures_autorisees) {
+      return selectedCampaign.structures_autorisees
+    }
     return structuresDisponiblesPourCampagne(
       structures,
       selectedCampaign.type_carte,
@@ -232,10 +256,14 @@ function RequestModal({
     const type = cardTypes.find(
       (item) => item.id === campaign?.type_carte,
     )
+    const snapshot = campaign?.formulaire_snapshot
+    const campaignType = type && snapshot
+      ? { ...type, ...snapshot.type_carte, champs: snapshot.champs }
+      : type
 
-    const newFields = createUnifiedRecensementFields(type?.champs ?? [], {
-      photographyRequired: type?.photographie_obligatoire,
-      documentsRequired: type?.documents_obligatoires,
+    const newFields = createUnifiedRecensementFields(campaignType?.champs ?? [], {
+      photographyRequired: campaignType?.photographie_obligatoire,
+      documentsRequired: campaignType?.documents_obligatoires,
     })
 
     setForm((current) => ({
@@ -300,7 +328,7 @@ function RequestModal({
     try {
       const responses = await Promise.all(queries.map((query) =>
         apiRequest<PageResult<PersonOption>>(
-          `/personnes/?recherche=${encodeURIComponent(query)}`,
+          peoplePath(query),
         ),
       ))
       const uniquePeople = new Map<number, PersonOption>()
@@ -339,7 +367,7 @@ function RequestModal({
 
     try {
       const created = requireData(
-        await apiRequest<PersonOption>('/personnes/', {
+        await apiRequest<PersonOption>(peoplePath(), {
           method: 'POST',
           body: JSON.stringify({
             nom: personForm.nom.trim(),
@@ -377,7 +405,7 @@ function RequestModal({
         const photoData = new FormData()
         photoData.set('photographie', personPhoto)
         const updated = requireData(await apiRequest<PersonOption>(
-          `/personnes/${created.id}/`,
+          personPath(created.id),
           { method: 'PATCH', body: photoData },
         ))
         onPersonCreated(updated)
@@ -512,7 +540,7 @@ function RequestModal({
       const query = identity.matricule || `${identity.nom} ${identity.prenoms}`
       try {
         const matches = await apiRequest<PageResult<PersonOption>>(
-          `/personnes/?recherche=${encodeURIComponent(query)}`,
+          peoplePath(query),
         )
         const possibleMatches = matches?.results.filter((person) =>
           identity.matricule
@@ -539,7 +567,7 @@ function RequestModal({
       const { matricule, ...personData } = identity
       let personId = form.personne ? Number(form.personne) : 0
       if (!personId) {
-        const person = requireData(await apiRequest<PersonOption>('/personnes/', {
+        const person = requireData(await apiRequest<PersonOption>(peoplePath(), {
           method: 'POST',
           body: JSON.stringify({
             ...personData,
@@ -561,14 +589,14 @@ function RequestModal({
           const data = new FormData()
           data.set('photographie', personPhoto)
           const updated = requireData(await apiRequest<PersonOption>(
-            `/personnes/${personId}/`,
+            personPath(personId),
             { method: 'PATCH', body: data },
           ))
           onPersonCreated(updated)
         }
       } else if (!editingRequest) {
         const updated = requireData(await apiRequest<PersonOption>(
-          `/personnes/${personId}/`,
+          personPath(personId),
           {
             method: 'PATCH',
             body: JSON.stringify(personData),
@@ -579,7 +607,7 @@ function RequestModal({
           const data = new FormData()
           data.set('photographie', personPhoto)
           const updatedWithPhoto = requireData(await apiRequest<PersonOption>(
-            `/personnes/${personId}/`,
+            personPath(personId),
             { method: 'PATCH', body: data },
           ))
           onPersonCreated(updatedWithPhoto)
@@ -1346,7 +1374,9 @@ export function RequestDetailsModal({
     Promise.all([
       apiRequest<RequestHistoryEntry[]>(`/demandes-cartes/${request.id}/historique/`),
       person
-        ? apiRequest<PersonHistoryEntry[]>(`/personnes/${person.id}/historique/`)
+        ? apiRequest<PersonHistoryEntry[]>(
+            `/personnes/${person.id}/historique/?campagne=${request.campagne ?? ''}`,
+          )
         : Promise.resolve([]),
     ]).then(([requestItems, personItems]) => {
       if (active) {
@@ -1359,7 +1389,7 @@ export function RequestDetailsModal({
       if (active) setHistoryLoading(false)
     })
     return () => { active = false }
-  }, [request.id, person])
+  }, [request.id, request.campagne, person])
 
   const personValues: Record<string, unknown> = {
     sexe: person?.sexe,
@@ -1759,13 +1789,24 @@ export function DemandesPage() {
   useEffect(() => {
     let active = true
     Promise.all([
-      fetchAll<PersonOption>('/personnes/'),
       fetchAll<StructureOption>('/structures/'),
       fetchAll<CampaignCardType>('/types-cartes/'),
       fetchAll<Campaign>('/campagnes/'),
-      fetchAll<{ id: number; email: string }>('/users/?role=AGENT'),
     ])
-      .then(([personItems, structureItems, types, campaignItems, agentItems]) => {
+      .then(async ([structureItems, types, campaignItems]) => {
+        const peopleByCampaign = user?.role === 'AGENT'
+          ? await Promise.all(campaignItems.map((campaign) =>
+              fetchAll<PersonOption>(`/personnes/?campagne=${campaign.id}`),
+            ))
+          : [await fetchAll<PersonOption>('/personnes/')]
+        const personItems = [
+          ...new Map(
+            peopleByCampaign.flat().map((person) => [person.id, person]),
+          ).values(),
+        ]
+        const agentItems = ['SUPER_ADMIN', 'ADMIN'].includes(user?.role ?? '')
+          ? await fetchAll<{ id: number; email: string }>('/users/?role=AGENT')
+          : []
         if (!active) return
         setPeople(personItems)
         setStructures(structureItems)
@@ -1777,7 +1818,7 @@ export function DemandesPage() {
         if (active) setError(apiErrorMessage(loadError))
       })
     return () => { active = false }
-  }, [])
+  }, [user?.role])
 
   useEffect(() => {
     let active = true

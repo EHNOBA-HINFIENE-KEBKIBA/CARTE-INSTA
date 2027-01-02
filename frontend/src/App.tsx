@@ -17,6 +17,7 @@ import {
   Routes,
 } from 'react-router-dom'
 
+import { HomePage } from './features/auth/HomePage'
 import { LoginPage } from './features/auth/LoginPage'
 import { RequireAuth } from './features/auth/RequireAuth'
 import { useAuth } from './features/auth/useAuth'
@@ -133,7 +134,7 @@ const navigationSections: NavigationSection[] = [
       {
         label: 'Tableau de bord',
         icon: 'bi-grid-1x2-fill',
-        to: '/',
+        to: '/tableau-de-bord',
         roles: allRoles,
         active: true,
       },
@@ -637,7 +638,7 @@ function NotFoundPage() {
         Cette page n’existe pas ou son module n’est pas encore disponible.
       </p>
 
-      <Link className="btn btn-primary" to="/">
+      <Link className="btn btn-primary" to="/tableau-de-bord">
         Retour au tableau de bord
       </Link>
     </div>
@@ -657,7 +658,7 @@ function RequireRole({
 
   return user && roles.includes(user.role)
     ? <Outlet />
-    : <Navigate replace to="/" />
+    : <Navigate replace to="/tableau-de-bord" />
 }
 
 // ======================================================
@@ -707,7 +708,7 @@ function AppShell() {
             <Navbar.Brand
               as={Link}
               className="brand-title"
-              to="/"
+              to="/tableau-de-bord"
             >
               GESTION DE CARTE INSTA
             </Navbar.Brand>
@@ -838,6 +839,12 @@ function App() {
   return (
     <Routes>
 
+      {/* PAGE D'ACCUEIL PUBLIQUE */}
+      <Route
+        element={<HomePage />}
+        path="/"
+      />
+
       {/* FORMULAIRE PUBLIC DE CAMPAGNE */}
       <Route
         element={<PublicCampaignPage />}
@@ -845,6 +852,10 @@ function App() {
       />
 
       {/* CONNEXION */}
+      <Route
+        element={<LoginPage />}
+        path="/login"
+      />
       <Route
         element={<LoginPage />}
         path="/connexion"
@@ -857,7 +868,7 @@ function App() {
           {/* TABLEAU DE BORD */}
           <Route
             element={<DashboardPage />}
-            index
+            path="tableau-de-bord"
           />
 
           {/* STRUCTURES : CONSULTATION */}

@@ -1,4 +1,4 @@
-import type { CardType } from '../referentiels/types'
+import type { CardField, CardType, Structure } from '../referentiels/types'
 
 export type PageResult<T> = {
   count: number
@@ -25,6 +25,27 @@ export type CampaignAssignment = {
   cree_le: string
 }
 
+export type CampaignFormSnapshot = {
+  version: number
+  type_carte: Pick<
+    CardType,
+    | 'id'
+    | 'nom'
+    | 'code'
+    | 'categorie'
+    | 'photographie_obligatoire'
+    | 'documents_obligatoires'
+  >
+  champs: CardField[]
+  structure: {
+    niveaux: {
+      code: string
+      label: string
+      type_structure: string
+    }[]
+  }
+}
+
 export type Campaign = {
   id: number
   reference: string
@@ -39,8 +60,10 @@ export type Campaign = {
   collecte_publique_active: boolean
   jeton_public: string
   formulaire_version: number
+  formulaire_snapshot?: CampaignFormSnapshot
   affectations: CampaignAssignment[]
   elements_structure_autorises: number[]
+  structures_autorisees?: Structure[]
   cree_le: string
   modifie_le: string
 }

@@ -14,6 +14,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { apiRequest, downloadApiFile } from '../../shared/api/client'
 import { PageHeading } from '../../shared/components/PageHeading'
+import { PasswordInput } from '../../shared/components/PasswordInput'
 import { apiErrorMessage, fetchAll, requireData } from '../cycle/api'
 import type { Campaign, CampaignCardType, PageResult, PersonOption } from '../cycle/types'
 import type { AuthUser, UserRole } from '../auth/types'
@@ -1193,7 +1194,7 @@ function UserModal({
           {error && <Alert variant="danger">{error}</Alert>}
           <div className="row g-3">
             <div className="col-12"><Form.Group controlId="user-email"><Form.Label>E-mail *</Form.Label><Form.Control autoComplete="email" onChange={(event) => setForm({ ...form, email: event.target.value })} required type="email" value={form.email} /></Form.Group></div>
-            {!item && <div className="col-12"><Form.Group controlId="user-password"><Form.Label>Mot de passe temporaire *</Form.Label><Form.Control autoComplete="new-password" onChange={(event) => setForm({ ...form, password: event.target.value })} required type="password" value={form.password} /></Form.Group></div>}
+            {!item && <div className="col-12"><Form.Group controlId="user-password"><Form.Label>Mot de passe temporaire *</Form.Label><PasswordInput autoComplete="new-password" onChange={(event) => setForm({ ...form, password: event.target.value })} required value={form.password} /></Form.Group></div>}
             <div className="col-md-6"><Form.Group controlId="user-first-name"><Form.Label>Prénom</Form.Label><Form.Control onChange={(event) => setForm({ ...form, first_name: event.target.value })} value={form.first_name} /></Form.Group></div>
             <div className="col-md-6"><Form.Group controlId="user-last-name"><Form.Label>Nom</Form.Label><Form.Control onChange={(event) => setForm({ ...form, last_name: event.target.value })} value={form.last_name} /></Form.Group></div>
             <div className="col-md-6"><Form.Group controlId="user-phone"><Form.Label>Téléphone</Form.Label><Form.Control onChange={(event) => setForm({ ...form, telephone: event.target.value })} value={form.telephone} /></Form.Group></div>
@@ -1256,23 +1257,21 @@ function ResetPasswordModal({
           </p>
           <Form.Group className="mb-3" controlId="reset-user-password">
             <Form.Label>Nouveau mot de passe temporaire *</Form.Label>
-            <Form.Control
+            <PasswordInput
               autoComplete="new-password"
               minLength={10}
               onChange={(event) => setPassword(event.target.value)}
               required
-              type="password"
               value={password}
             />
           </Form.Group>
           <Form.Group controlId="reset-user-password-confirmation">
             <Form.Label>Confirmer le mot de passe *</Form.Label>
-            <Form.Control
+            <PasswordInput
               autoComplete="new-password"
               minLength={10}
               onChange={(event) => setConfirmation(event.target.value)}
               required
-              type="password"
               value={confirmation}
             />
           </Form.Group>

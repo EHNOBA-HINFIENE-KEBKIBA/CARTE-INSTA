@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Alert, Button, Form, Spinner } from 'react-bootstrap'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { PasswordInput } from '../../shared/components/PasswordInput'
 import { useAuth } from './useAuth'
 
 type LoginLocationState = {
@@ -19,8 +20,14 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
+  const defaultDestination = '/tableau-de-bord'
+  const destination =
+    from && from !== '/connexion' && from !== '/login' && from !== '/'
+      ? from
+      : defaultDestination
+
   if (status === 'authenticated') {
-    return <Navigate replace to={from && from !== '/connexion' ? from : '/'} />
+    return <Navigate replace to={destination} />
   }
 
   if (status === 'loading') {
@@ -39,7 +46,7 @@ export function LoginPage() {
     clearNotice()
     try {
       await login(email.trim(), password)
-      navigate(from && from !== '/connexion' ? from : '/', { replace: true })
+      navigate(destination, { replace: true })
     } catch (loginError) {
       setError(
         loginError instanceof Error
@@ -85,11 +92,10 @@ export function LoginPage() {
           </Form.Group>
           <Form.Group className="mb-4" controlId="login-password">
             <Form.Label>Mot de passe</Form.Label>
-            <Form.Control
+            <PasswordInput
               autoComplete="current-password"
               onChange={(event) => setPassword(event.target.value)}
               required
-              type="password"
               value={password}
             />
           </Form.Group>
